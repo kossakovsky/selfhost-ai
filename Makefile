@@ -1,4 +1,4 @@
-.PHONY: help install update update-preview pull git-pull clean clean-all logs status monitor restart stop start show-restarts doctor switch-beta switch-stable import setup-tls openclaw
+.PHONY: help install update update-preview pull git-pull clean clean-all logs status monitor restart stop start show-restarts doctor switch-beta switch-stable import setup-tls openclaw lint test
 
 PROJECT_NAME := localai
 
@@ -108,3 +108,11 @@ setup-tls:
 
 openclaw:
 	docker exec -it openclaw node dist/index.js $(a)
+
+lint:
+	@st=0; for f in scripts/*.sh openclaw/init.sh; do \
+		case "$$(head -n 1 "$$f")" in *bash*) bash -n "$$f" ;; *) sh -n "$$f" ;; esac || st=1; \
+	done; exit $$st
+
+test:
+	docker compose -p $(PROJECT_NAME) config --quiet

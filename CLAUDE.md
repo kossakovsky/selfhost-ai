@@ -439,6 +439,8 @@ These are backed up before `git reset --hard` and restored after.
 
 ### Syntax Validation
 
+`make lint` syntax-checks every `scripts/*.sh` and `openclaw/init.sh` (`sh -n` for `#!/bin/sh` scripts, `bash -n` for the rest) and `make test` runs the compose check, so the two cover everything below.
+
 ```bash
 # Docker Compose syntax
 docker compose -p localai config --quiet
