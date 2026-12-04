@@ -19,7 +19,7 @@ source "$(dirname "$0")/utils.sh"
 init_paths
 
 # Source git utilities
-source "$SCRIPT_DIR/git.sh"
+source "${SCRIPT_DIR}/git.sh"
 
 export DEBIAN_FRONTEND=noninteractive
 
@@ -80,8 +80,8 @@ echo "y" | dpkg-reconfigure --priority=low unattended-upgrades
 log_subheader "Kernel Parameters"
 log_info "Configuring vm.max_map_count for Elasticsearch..."
 CURRENT_VALUE=$(sysctl -n vm.max_map_count 2>/dev/null || echo "0")
-if [[ "$CURRENT_VALUE" -lt 262144 ]]; then
-  log_info "Setting vm.max_map_count=262144 (current: $CURRENT_VALUE)..."
+if [[ "${CURRENT_VALUE}" -lt 262144 ]]; then
+  log_info "Setting vm.max_map_count=262144 (current: ${CURRENT_VALUE})..."
   sysctl -w vm.max_map_count=262144
 
   # Make it permanent
@@ -90,7 +90,7 @@ if [[ "$CURRENT_VALUE" -lt 262144 ]]; then
     log_info "Added vm.max_map_count to /etc/sysctl.conf for persistence"
   fi
 else
-  log_info "vm.max_map_count already configured (current: $CURRENT_VALUE)"
+  log_info "vm.max_map_count already configured (current: ${CURRENT_VALUE})"
 fi
 
 exit 0 

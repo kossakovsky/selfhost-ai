@@ -50,7 +50,7 @@ wait_for_postgres() {
     log_info "Waiting for PostgreSQL to be ready..."
 
     while ! docker exec postgres pg_isready -U postgres > /dev/null 2>&1; do
-        if [ $waited -ge $max_wait ]; then
+        if [[ "${waited}" -ge "${max_wait}" ]]; then
             log_error "PostgreSQL did not become ready in ${max_wait}s"
             return 1
         fi
@@ -72,20 +72,20 @@ create_database() {
 
     # Check if database exists
     local exists
-    exists=$(docker exec postgres psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$db'" 2>/dev/null | tr -d ' ')
+    exists=$(docker exec postgres psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '${db}'" 2>/dev/null | tr -d ' ' || true)
 
-    if [ "$exists" = "1" ]; then
-        log_info "Database '$db' already exists"
+    if [[ "${exists}" == "1" ]]; then
+        log_info "Database '${db}' already exists"
         CREATE_DB_RESULT="exists"
         return 0
     else
-        log_info "Creating database '$db'..."
-        if docker exec postgres psql -U postgres -c "CREATE DATABASE $db" > /dev/null 2>&1; then
-            log_success "Database '$db' created"
+        log_info "Creating database '${db}'..."
+        if docker exec postgres psql -U postgres -c "CREATE DATABASE ${db}" > /dev/null 2>&1; then
+            log_success "Database '${db}' created"
             CREATE_DB_RESULT="created"
             return 0
         else
-            log_error "Failed to create database '$db'"
+            log_error "Failed to create database '${db}'"
             CREATE_DB_RESULT="failed"
             return 1
         fi
@@ -107,19 +107,20 @@ init_all_databases() {
     local failed=0
 
     for db in "${INIT_DB_DATABASES[@]}"; do
-        create_database "$db"
-        case "$CREATE_DB_RESULT" in
+        create_database "${db}"
+        case "${CREATE_DB_RESULT}" in
             created)  ((created++)) ;;
             exists)   ((existing++)) ;;
             failed)   ((failed++)) ;;
+            *) ;;
         esac
     done
 
     log_divider
-    log_success "Database initialization complete: $created created, $existing already existed"
+    log_success "Database initialization complete: ${created} created, ${existing} already existed"
 
     # Return failure if any database failed to create
-    [[ $failed -eq 0 ]] && return 0 || return 1
+    [[ ${failed} -eq 0 ]] && return 0 || return 1
 }
 
 #=============================================================================

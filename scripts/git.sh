@@ -44,27 +44,27 @@ git_get_current_branch() {
     branch=$(git symbolic-ref --short HEAD 2>/dev/null || echo "")
 
     # If empty (detached HEAD), use default
-    if [[ -z "$branch" ]]; then
-        echo "$GIT_DEFAULT_BRANCH"
+    if [[ -z "${branch}" ]]; then
+        echo "${GIT_DEFAULT_BRANCH}"
         return 0
     fi
 
     # Check if branch is in supported list
     local is_supported=0
     for supported in "${GIT_SUPPORTED_BRANCHES[@]}"; do
-        if [[ "$branch" == "$supported" ]]; then
+        if [[ "${branch}" == "${supported}" ]]; then
             is_supported=1
             break
         fi
     done
 
-    if [[ $is_supported -eq 0 ]]; then
-        log_warning "Unknown branch '$branch', using $GIT_DEFAULT_BRANCH"
-        echo "$GIT_DEFAULT_BRANCH"
+    if [[ ${is_supported} -eq 0 ]]; then
+        log_warning "Unknown branch '${branch}', using ${GIT_DEFAULT_BRANCH}"
+        echo "${GIT_DEFAULT_BRANCH}"
         return 0
     fi
 
-    echo "$branch"
+    echo "${branch}"
 }
 
 #=============================================================================
@@ -80,7 +80,7 @@ git_sync_with_origin() {
     local target_branch="${1:-}"
 
     # Determine target branch if not specified
-    if [[ -z "$target_branch" ]]; then
+    if [[ -z "${target_branch}" ]]; then
         target_branch=$(git_get_current_branch)
     fi
 
@@ -92,13 +92,13 @@ git_sync_with_origin() {
     fi
 
     # Reset to origin/<branch>
-    log_info "Resetting to origin/$target_branch..."
-    if ! git reset --hard "origin/$target_branch"; then
-        log_error "Git reset to origin/$target_branch failed."
+    log_info "Resetting to origin/${target_branch}..."
+    if ! git reset --hard "origin/${target_branch}"; then
+        log_error "Git reset to origin/${target_branch} failed."
         return 1
     fi
 
-    log_info "Successfully synced with origin/$target_branch"
+    log_info "Successfully synced with origin/${target_branch}"
     return 0
 }
 
@@ -125,14 +125,14 @@ git_merge_from_upstream() {
     fi
 
     # Merge upstream changes into current branch
-    log_info "Merging upstream/$upstream_branch into current branch..."
-    if ! git merge "upstream/$upstream_branch" --no-edit; then
-        log_error "Git merge from upstream/$upstream_branch failed."
+    log_info "Merging upstream/${upstream_branch} into current branch..."
+    if ! git merge "upstream/${upstream_branch}" --no-edit; then
+        log_error "Git merge from upstream/${upstream_branch} failed."
         log_error "You may need to resolve conflicts manually."
         return 1
     fi
 
-    log_success "Successfully merged changes from upstream/$upstream_branch"
+    log_success "Successfully merged changes from upstream/${upstream_branch}"
     return 0
 }
 
@@ -152,38 +152,39 @@ git_heal_renamed_remotes() {
     local remote url stripped check tail prefix new_url old_slug healed
 
     for remote in $(git remote 2>/dev/null); do
-        url=$(git remote get-url "$remote" 2>/dev/null) || continue
+        url=$(git remote get-url "${remote}" 2>/dev/null) || continue
         # GitHub tolerates a trailing slash and treats slugs
         # case-insensitively, so normalize a comparison copy while keeping
         # the original URL (protocol, credentials, case) for the rewrite
         stripped="${url%/}"
-        check=$(printf '%s' "$stripped" | tr '[:upper:]' '[:lower:]')
+        check=$(printf '%s' "${stripped}" | tr '[:upper:]' '[:lower:]')
         healed=""
         for old_slug in "${old_slugs[@]}"; do
-            case "$check" in
+            case "${check}" in
                 *"github.com/${old_slug}.git" | *"github.com:${old_slug}.git") tail="${old_slug}.git" ;;
                 *"github.com/${old_slug}" | *"github.com:${old_slug}")         tail="${old_slug}" ;;
                 *) continue ;;
             esac
             prefix="${stripped:0:$(( ${#stripped} - ${#tail} ))}"
             new_url="${prefix}${new_slug}"
-            [[ "$tail" == *.git ]] && new_url="${new_url}.git"
-            log_info "Remote '$remote' still points at the renamed repository. Updating URL: $url -> $new_url"
-            if git remote set-url "$remote" "$new_url"; then
-                log_success "Remote '$remote' now points at $new_url"
+            [[ "${tail}" == *.git ]] && new_url="${new_url}.git"
+            log_info "Remote '${remote}' still points at the renamed repository. Updating URL: ${url} -> ${new_url}"
+            if git remote set-url "${remote}" "${new_url}"; then
+                log_success "Remote '${remote}' now points at ${new_url}"
             else
-                log_warning "Could not update remote '$remote'. GitHub redirects keep the old URL working for now."
+                log_warning "Could not update remote '${remote}'. GitHub redirects keep the old URL working for now."
             fi
             healed=1
             break
         done
         # Leave unrecognized forms alone, but say so: they keep relying on
         # GitHub's redirect, which dies if the old name is ever re-registered
-        if [[ -z "$healed" ]]; then
-            case "$check" in
+        if [[ -z "${healed}" ]]; then
+            case "${check}" in
                 *github.com*kossakovsky/n8n-install*)
-                    log_warning "Remote '$remote' seems to reference the project's old name in a form the updater does not rewrite: $url. Consider running: git remote set-url $remote https://github.com/${new_slug}"
+                    log_warning "Remote '${remote}' seems to reference the project's old name in a form the updater does not rewrite: ${url}. Consider running: git remote set-url ${remote} https://github.com/${new_slug}"
                     ;;
+                *) ;;
             esac
         fi
     done
@@ -197,7 +198,7 @@ git_heal_renamed_remotes() {
 # Configure git to use rebase on pull (prevents merge commits)
 # Usage: git_configure_pull_rebase
 git_configure_pull_rebase() {
-    if [[ -z "$(git config --global pull.rebase 2>/dev/null)" ]]; then
+    if [[ -z "$(git config --global pull.rebase 2>/dev/null || true)" ]]; then
         log_info "Configuring git pull strategy (rebase)..."
         git config --global pull.rebase true
     fi

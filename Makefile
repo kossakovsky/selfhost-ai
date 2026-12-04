@@ -1,4 +1,4 @@
-.PHONY: help install update update-preview pull git-pull clean clean-all logs status monitor restart stop start show-restarts doctor switch-beta switch-stable import setup-tls openclaw lint test
+.PHONY: help install update update-preview pull git-pull clean clean-all logs status monitor restart stop start show-restarts doctor switch-beta switch-stable import setup-tls openclaw lint test hooks
 
 PROJECT_NAME := localai
 
@@ -112,7 +112,24 @@ openclaw:
 lint:
 	@st=0; for f in scripts/*.sh openclaw/init.sh; do \
 		case "$$(head -n 1 "$$f")" in *bash*) bash -n "$$f" ;; *) sh -n "$$f" ;; esac || st=1; \
-	done; exit $$st
+	done; \
+	if command -v shellcheck >/dev/null 2>&1; then \
+		list=$$(mktemp) || exit 1; \
+		if ! git ls-files -z --cached --others --exclude-standard -- '*.sh' .githooks/pre-commit >"$$list"; then \
+			echo "lint: git ls-files failed, ShellCheck did not run" >&2; st=1; \
+		elif [ ! -s "$$list" ]; then \
+			echo "lint: git ls-files listed no shell scripts, ShellCheck did not run" >&2; st=1; \
+		else \
+			xargs -0 -n 1 -P "$$(getconf _NPROCESSORS_ONLN)" \
+				sh -c '[ ! -e "$$1" ] || shellcheck -f gcc "$$1"' sh <"$$list" || st=1; \
+		fi; \
+		rm -f "$$list"; \
+	else \
+		echo "shellcheck not found: brew install shellcheck (macOS) or sudo apt install shellcheck" >&2; st=1; \
+	fi; exit $$st
 
 test:
 	docker compose -p $(PROJECT_NAME) config --quiet
+
+hooks:
+	git config core.hooksPath .githooks

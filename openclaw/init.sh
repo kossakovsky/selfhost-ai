@@ -38,7 +38,7 @@ fi
 # Telegram is only switched on here; with an empty .env token the channel is
 # left as configured in the dashboard (the token may live in openclaw.json).
 telegram_entry=""
-if [ -n "$TELEGRAM_BOT_TOKEN" ]; then
+if [ -n "${TELEGRAM_BOT_TOKEN}" ]; then
     telegram_entry=', {"path": "channels.telegram.enabled", "value": true}'
 fi
 
@@ -49,10 +49,11 @@ set_config() {
 # ${OPENCLAW_HOSTNAME} / ${OPENCLAW_USERNAME} stay literal (single quotes) and are
 # substituted by OpenClaw at load time, so changing them in .env only needs
 # 'make restart'.
+# shellcheck disable=SC2016 # ${OPENCLAW_HOSTNAME} must reach OpenClaw unexpanded (see above)
 common_entries='
   {"path": "gateway.mode", "value": "local"},
   {"path": "gateway.bind", "value": "lan"},
-  {"path": "gateway.controlUi.allowedOrigins", "value": ["https://${OPENCLAW_HOSTNAME}"]}'"$telegram_entry"
+  {"path": "gateway.controlUi.allowedOrigins", "value": ["https://${OPENCLAW_HOSTNAME}"]}'"${telegram_entry}"
 
 # Subnet of openclaw-proxy: the only non-loopback IPv4 interface here
 proxy_cidr="$(node -e '
@@ -72,9 +73,10 @@ console.log(a.map((o, k) => o & m[k]).join(".") + "/" + bits);
 # may now belong to another Docker network, so it must never stay trusted.
 fall_back_to_password() {
     echo "openclaw-init: ERROR: $1" >&2
+    # shellcheck disable=SC2310 # set_config's status is the answer; every outcome is handled in this if/elif/else
     if set_config '[
   {"path": "gateway.auth.mode", "value": "password"},
-  {"path": "gateway.trustedProxies", "value": []},'"$common_entries"'
+  {"path": "gateway.trustedProxies", "value": []},'"${common_entries}"'
 ]'; then
         echo "openclaw-init: ERROR: switched to password login. The dashboard asks for OPENCLAW_GATEWAY_PASSWORD from .env; approve the browser with make openclaw a=\"devices list\", then a=\"devices approve <requestId>\"." >&2
     elif set_config '[{"path": "gateway.trustedProxies", "value": []}]'; then
@@ -90,15 +92,17 @@ fall_back_to_password() {
 # An openclaw-init container created before 1.14.1 sits on the default network
 # ('make start' after 'git pull' reuses it with the new script), so its subnet
 # must never become trusted. Only the current compose definition sets this.
-if [ "$OPENCLAW_INIT_PROXY_NETWORK" != "true" ]; then
+# shellcheck disable=SC2154 # OPENCLAW_INIT_PROXY_NETWORK is set in the openclaw-init container environment by docker-compose.yml
+if [ "${OPENCLAW_INIT_PROXY_NETWORK}" != "true" ]; then
     fall_back_to_password "this openclaw-init container predates the openclaw-proxy network; run 'make restart'"
 fi
 
-if [ -z "$proxy_cidr" ]; then
+if [ -z "${proxy_cidr}" ]; then
     fall_back_to_password "could not determine the openclaw-proxy subnet"
 fi
 
 # operator.admin lets the owner configure models and channels from the dashboard
+# shellcheck disable=SC2016,SC2310 # ${OPENCLAW_USERNAME} must reach OpenClaw unexpanded; a failed set_config is handled by fall_back_to_password
 set_config '[
   {"path": "gateway.auth.mode", "value": "trusted-proxy"},
   {"path": "gateway.auth.trustedProxy", "value": {
@@ -106,5 +110,5 @@ set_config '[
     "allowUsers": ["${OPENCLAW_USERNAME}"],
     "deviceAutoApprove": {"enabled": true, "scopes": ["operator.admin", "operator.read", "operator.write", "operator.approvals", "operator.questions"]}
   }},
-  {"path": "gateway.trustedProxies", "value": ["'"$proxy_cidr"'"]},'"$common_entries"'
+  {"path": "gateway.trustedProxies", "value": ["'"${proxy_cidr}"'"]},'"${common_entries}"'
 ]' || fall_back_to_password "'config set' for trusted-proxy login failed (see above)"

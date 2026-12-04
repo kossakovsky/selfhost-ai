@@ -26,6 +26,7 @@
 #   make git-pull    - Fork update (merge mode)
 #   GIT_MODE=merge sudo bash scripts/update.sh  - Manual merge mode
 # =============================================================================
+# shellcheck disable=SC2310 # predicates and git/backup helpers return their result as status and handle errors themselves (file-wide)
 
 set -e
 
@@ -34,10 +35,10 @@ source "$(dirname "$0")/utils.sh"
 init_paths
 
 # Source git utilities
-source "$SCRIPT_DIR/git.sh"
+source "${SCRIPT_DIR}/git.sh"
 
 # Source telemetry functions
-source "$SCRIPT_DIR/telemetry.sh"
+source "${SCRIPT_DIR}/telemetry.sh"
 
 # Setup error telemetry trap for tracking failures
 setup_error_telemetry_trap
@@ -46,22 +47,23 @@ setup_error_telemetry_trap
 BACKUP_PATH=""
 
 # Cleanup function for interrupted updates
+# shellcheck disable=SC2329 # invoked via trap
 cleanup_on_exit() {
     local exit_code=$?
-    if [ -n "$BACKUP_PATH" ] && [ -d "$BACKUP_PATH" ]; then
-        log_warning "Cleaning up backup directory: $BACKUP_PATH"
-        rm -rf "$BACKUP_PATH"
+    if [[ -n "${BACKUP_PATH}" ]] && [[ -d "${BACKUP_PATH}" ]]; then
+        log_warning "Cleaning up backup directory: ${BACKUP_PATH}"
+        rm -rf "${BACKUP_PATH}"
     fi
-    exit $exit_code
+    exit "${exit_code}"
 }
 trap cleanup_on_exit INT TERM
 
 # Path to the apply_update.sh script
-APPLY_UPDATE_SCRIPT="$SCRIPT_DIR/apply_update.sh"
+APPLY_UPDATE_SCRIPT="${SCRIPT_DIR}/apply_update.sh"
 
 # Check if apply update script exists
-if [ ! -f "$APPLY_UPDATE_SCRIPT" ]; then
-    log_error "Crucial update script $APPLY_UPDATE_SCRIPT not found. Cannot proceed."
+if [[ ! -f "${APPLY_UPDATE_SCRIPT}" ]]; then
+    log_error "Crucial update script ${APPLY_UPDATE_SCRIPT} not found. Cannot proceed."
     exit 1
 fi
 
@@ -78,19 +80,20 @@ if ! require_git; then
 fi
 
 # Change to project root for git operations
-cd "$PROJECT_ROOT" || { log_error "Failed to change directory to $PROJECT_ROOT"; exit 1; }
+cd "${PROJECT_ROOT}" || { log_error "Failed to change directory to ${PROJECT_ROOT}"; exit 1; }
 
 # Repoint remotes still targeting the pre-rename repository URL
 git_heal_renamed_remotes
 
 # Backup user-customizable directories before git reset (uses PRESERVE_DIRS from utils.sh)
+# shellcheck disable=SC2311 # backup_preserved_dirs checks every step itself and returns 1 on failure
 if ! BACKUP_PATH=$(backup_preserved_dirs); then
     log_error "Backup failed. Aborting update to prevent data loss."
     exit 1
 fi
 
-if [ -n "$BACKUP_PATH" ]; then
-    log_info "Backup created at: $BACKUP_PATH"
+if [[ -n "${BACKUP_PATH}" ]]; then
+    log_info "Backup created at: ${BACKUP_PATH}"
 fi
 
 # Sync with remote repository based on GIT_MODE
@@ -98,21 +101,21 @@ if [[ "${GIT_MODE:-reset}" == "merge" ]]; then
     # Fork workflow: merge from upstream (preserves local commits)
     log_info "Using merge mode (for forks)..."
     if ! git_merge_from_upstream; then
-        restore_preserved_dirs "$BACKUP_PATH"
+        restore_preserved_dirs "${BACKUP_PATH}"
         exit 1
     fi
 else
     # Standard workflow: reset to origin (discards local commits)
     if ! git_sync_with_origin; then
-        restore_preserved_dirs "$BACKUP_PATH"
+        restore_preserved_dirs "${BACKUP_PATH}"
         exit 1
     fi
 fi
 
 # Restore user-customizable directories after git reset
-if ! restore_preserved_dirs "$BACKUP_PATH"; then
+if ! restore_preserved_dirs "${BACKUP_PATH}"; then
     log_error "Failed to restore user directories from backup."
-    log_error "Backup may still be available at: $BACKUP_PATH"
+    log_error "Backup may still be available at: ${BACKUP_PATH}"
     BACKUP_PATH=""  # Prevent cleanup from deleting it
     exit 1
 fi
@@ -137,6 +140,6 @@ fi
 
 # Execute the rest of the update process using the (potentially updated) apply_update.sh
 # Note: apply_update.sh has its own error telemetry trap and stages
-bash "$APPLY_UPDATE_SCRIPT"
+bash "${APPLY_UPDATE_SCRIPT}"
 
 exit 0

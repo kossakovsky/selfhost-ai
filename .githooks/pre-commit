@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runs make lint (bash -n / sh -n and ShellCheck) over the working tree, not the index, before each commit.
+# Fails when shellcheck is not installed. Enable once per clone with: make hooks
+exec make -s lint

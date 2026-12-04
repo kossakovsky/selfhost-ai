@@ -19,10 +19,11 @@ set -euo pipefail
 source "$(dirname "$0")/utils.sh"
 init_paths
 
-OUTPUT_FILE="$PROJECT_ROOT/docker-compose.ollama-instances.yml"
+OUTPUT_FILE="${PROJECT_ROOT}/docker-compose.ollama-instances.yml"
 
 # Load values from .env if not already set in the environment
-if [[ -f "$ENV_FILE" ]]; then
+# shellcheck disable=SC2311 # read_env_var only prints the value; a missing key yields an empty string, as intended
+if [[ -f "${ENV_FILE}" ]]; then
     [[ -z "${OLLAMA_INSTANCE_COUNT:-}" ]] && OLLAMA_INSTANCE_COUNT=$(read_env_var "OLLAMA_INSTANCE_COUNT")
     [[ -z "${COMPOSE_PROFILES:-}" ]] && COMPOSE_PROFILES=$(read_env_var "COMPOSE_PROFILES")
 fi
@@ -31,6 +32,7 @@ COMPOSE_PROFILES="${COMPOSE_PROFILES:-}"
 
 # Match the active Ollama hardware profile (mutually exclusive, set by the wizard)
 TEMPLATE="ollama-instance-template"
+# shellcheck disable=SC2310 # is_profile_active is a predicate: its status is the answer
 if is_profile_active "gpu-nvidia"; then
     HW_PROFILE="gpu-nvidia"
 elif is_profile_active "gpu-amd"; then
@@ -43,11 +45,11 @@ else
 fi
 
 remove_output_and_exit() {
-    if [[ -f "$OUTPUT_FILE" ]]; then
-        log_info "Removing $OUTPUT_FILE ($1)"
-        rm -f "$OUTPUT_FILE"
+    if [[ -f "${OUTPUT_FILE}" ]]; then
+        log_info "Removing ${OUTPUT_FILE} ($1)"
+        rm -f "${OUTPUT_FILE}"
     fi
-    cleanup_stale_ollama_instances 1 "$OLLAMA_MAX_INSTANCES"
+    cleanup_stale_ollama_instances 1 "${OLLAMA_MAX_INSTANCES}"
     exit 0
 }
 
@@ -55,18 +57,18 @@ remove_output_and_exit() {
 # 05_configure_services.sh calls this script unconditionally under 'set -e', so
 # rejecting a leftover OLLAMA_INSTANCE_COUNT here would abort an entire
 # 'make update' over a value that has no effect on the stack being built.
-[[ -z "$HW_PROFILE" ]] && remove_output_and_exit "no Ollama profile active"
+[[ -z "${HW_PROFILE}" ]] && remove_output_and_exit "no Ollama profile active"
 
 # Validate the count. Warn and fall back rather than exit: aborting here kills
 # 'make update' after the wizard has already rewritten COMPOSE_PROFILES.
-if ! [[ "$OLLAMA_INSTANCE_COUNT" =~ ^0*[1-9][0-9]*$ ]]; then
-    log_warning "OLLAMA_INSTANCE_COUNT must be an integer between 1 and $OLLAMA_MAX_INSTANCES, got: '$OLLAMA_INSTANCE_COUNT'. Falling back to 1."
+if ! [[ "${OLLAMA_INSTANCE_COUNT}" =~ ^0*[1-9][0-9]*$ ]]; then
+    log_warning "OLLAMA_INSTANCE_COUNT must be an integer between 1 and ${OLLAMA_MAX_INSTANCES}, got: '${OLLAMA_INSTANCE_COUNT}'. Falling back to 1."
     OLLAMA_INSTANCE_COUNT=1
 fi
-OLLAMA_INSTANCE_COUNT=$((10#$OLLAMA_INSTANCE_COUNT))
+OLLAMA_INSTANCE_COUNT=$((10#${OLLAMA_INSTANCE_COUNT}))
 if (( OLLAMA_INSTANCE_COUNT > OLLAMA_MAX_INSTANCES )); then
-    log_warning "OLLAMA_INSTANCE_COUNT=$OLLAMA_INSTANCE_COUNT exceeds the supported maximum of $OLLAMA_MAX_INSTANCES; capping to $OLLAMA_MAX_INSTANCES."
-    OLLAMA_INSTANCE_COUNT=$OLLAMA_MAX_INSTANCES
+    log_warning "OLLAMA_INSTANCE_COUNT=${OLLAMA_INSTANCE_COUNT} exceeds the supported maximum of ${OLLAMA_MAX_INSTANCES}; capping to ${OLLAMA_MAX_INSTANCES}."
+    OLLAMA_INSTANCE_COUNT=${OLLAMA_MAX_INSTANCES}
 fi
 
 # A single instance is the default: the stock "ollama" container is enough.
@@ -75,9 +77,9 @@ fi
 (( OLLAMA_INSTANCE_COUNT <= 1 )) && remove_output_and_exit "single Ollama instance"
 
 log_info "Generating extra Ollama instances configuration..."
-log_info "OLLAMA_INSTANCE_COUNT=$OLLAMA_INSTANCE_COUNT (hardware profile: $HW_PROFILE)"
+log_info "OLLAMA_INSTANCE_COUNT=${OLLAMA_INSTANCE_COUNT} (hardware profile: ${HW_PROFILE})"
 
-cat > "$OUTPUT_FILE" << 'EOF'
+cat > "${OUTPUT_FILE}" << 'EOF'
 # Auto-generated file for extra Ollama instances (ollama2, ollama3, ...)
 # Regenerate with: bash scripts/generate_ollama_instances.sh
 # DO NOT EDIT MANUALLY - this file is overwritten on each run
@@ -100,7 +102,7 @@ services:
 EOF
 
 for (( i = 2; i <= OLLAMA_INSTANCE_COUNT; i++ )); do
-cat >> "$OUTPUT_FILE" << EOF
+cat >> "${OUTPUT_FILE}" << EOF
   ollama${i}:
     extends:
       file: docker-compose.yml
@@ -119,9 +121,9 @@ cat >> "$OUTPUT_FILE" << EOF
       OLLAMA_SCHED_SPREAD: "\${OLLAMA${i}_SCHED_SPREAD:-\${OLLAMA_SCHED_SPREAD:-}}"
 EOF
 
-    case "$HW_PROFILE" in
+    case "${HW_PROFILE}" in
         gpu-nvidia)
-cat >> "$OUTPUT_FILE" << EOF
+cat >> "${OUTPUT_FILE}" << EOF
     deploy:
       resources:
         reservations:
@@ -134,16 +136,17 @@ EOF
         gpu-amd)
             # ROCm passes all of /dev/kfd and /dev/dri to every container, so
             # pinning is done with HIP_VISIBLE_DEVICES, not deploy.resources.
-cat >> "$OUTPUT_FILE" << EOF
+cat >> "${OUTPUT_FILE}" << EOF
       HIP_VISIBLE_DEVICES: "\${OLLAMA${i}_GPU_DEVICES:-$((i - 1))}"
       ROCR_VISIBLE_DEVICES: "\${OLLAMA${i}_GPU_DEVICES:-$((i - 1))}"
 EOF
             ;;
+        *) ;;
     esac
 
     # Appended after the hardware block on purpose: the gpu-amd branch above
     # continues the 'environment:' mapping, so env_file must come last.
-cat >> "$OUTPUT_FILE" << EOF
+cat >> "${OUTPUT_FILE}" << EOF
     env_file:
       - path: ./ollama${i}.env
         required: false
@@ -151,8 +154,8 @@ cat >> "$OUTPUT_FILE" << EOF
 EOF
 done
 
-log_success "Generated $OUTPUT_FILE with $((OLLAMA_INSTANCE_COUNT - 1)) extra Ollama instance(s)"
+log_success "Generated ${OUTPUT_FILE} with $((OLLAMA_INSTANCE_COUNT - 1)) extra Ollama instance(s)"
 
 # Drop containers above the new count - a plain 'docker compose down' leaves
 # them behind as orphans, still holding a GPU.
-cleanup_stale_ollama_instances "$OLLAMA_INSTANCE_COUNT" "$OLLAMA_MAX_INSTANCES"
+cleanup_stale_ollama_instances "${OLLAMA_INSTANCE_COUNT}" "${OLLAMA_MAX_INSTANCES}"

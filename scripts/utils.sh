@@ -66,8 +66,8 @@ roottext=blue,black
 init_paths() {
     # BASH_SOURCE[1] = the script that called this function (not utils.sh itself)
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[1]}")" && pwd)"
-    PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-    ENV_FILE="$PROJECT_ROOT/.env"
+    PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+    ENV_FILE="${PROJECT_ROOT}/.env"
 }
 
 #=============================================================================
@@ -79,7 +79,7 @@ _log() {
     local level="$1"
     local message="$2"
     echo ""
-    echo "[$level] $(date +%H:%M:%S): $message"
+    echo "[${level}] $(date +%H:%M:%S || true): ${message}"
 }
 
 log_info() {
@@ -104,8 +104,9 @@ log_header() {
     local message="$1"
     local width=60
     local padding=$(( (width - ${#message} - 2) / 2 ))
-    local pad_left=$(printf '%*s' "$padding" '' | tr ' ' '=')
-    local pad_right=$(printf '%*s' "$((width - ${#message} - 2 - padding))" '' | tr ' ' '=')
+    local pad_left pad_right
+    pad_left=$(printf '%*s' "${padding}" '' | tr ' ' '=' || true)
+    pad_right=$(printf '%*s' "$((width - ${#message} - 2 - padding))" '' | tr ' ' '=' || true)
 
     echo ""
     echo ""
@@ -132,7 +133,8 @@ log_divider() {
 log_box() {
     local message="$1"
     local len=${#message}
-    local border=$(printf '%*s' "$((len + 4))" '' | tr ' ' '=')
+    local border
+    border=$(printf '%*s' "$((len + 4))" '' | tr ' ' '=' || true)
 
     echo ""
     echo -e "${BRIGHT_GREEN}+${border}+${NC}"
@@ -196,7 +198,7 @@ print_info() {
 #=============================================================================
 
 # Spinner animation frames
-SPINNER_FRAMES=('|' '/' '-' '\')
+SPINNER_FRAMES=('|' '/' '-' "\\")
 SPINNER_PID=""
 
 # Start spinner with message
@@ -207,11 +209,11 @@ start_spinner() {
 
     # Don't start if not in terminal or already running
     [[ ! -t 1 ]] && return
-    [[ -n "$SPINNER_PID" ]] && return
+    [[ -n "${SPINNER_PID}" ]] && return
 
     (
         while true; do
-            printf "\r  ${GREEN}${SPINNER_FRAMES[$i]}${NC} ${message}  "
+            printf '\r  %b%s%b %s  ' "${GREEN}" "${SPINNER_FRAMES[${i}]}" "${NC}" "${message}"
             i=$(( (i + 1) % 4 ))
             sleep 0.1
         done
@@ -223,10 +225,10 @@ start_spinner() {
 # Stop spinner and clear line
 # Usage: stop_spinner
 stop_spinner() {
-    [[ -z "$SPINNER_PID" ]] && return
+    [[ -z "${SPINNER_PID}" ]] && return
 
-    kill "$SPINNER_PID" 2>/dev/null
-    wait "$SPINNER_PID" 2>/dev/null
+    kill "${SPINNER_PID}" 2>/dev/null
+    wait "${SPINNER_PID}" 2>/dev/null
     SPINNER_PID=""
 
     # Clear the spinner line
@@ -256,10 +258,11 @@ show_progress() {
     local filled=$(( current * width / total ))
     local empty=$(( width - filled ))
 
-    local bar_filled=$(printf '%*s' "$filled" '' | tr ' ' '#')
-    local bar_empty=$(printf '%*s' "$empty" '' | tr ' ' '-')
+    local bar_filled bar_empty
+    bar_filled=$(printf '%*s' "${filled}" '' | tr ' ' '#' || true)
+    bar_empty=$(printf '%*s' "${empty}" '' | tr ' ' '-' || true)
 
-    printf "\r  ${label}: ${GREEN}[${bar_filled}${GRAY}${bar_empty}${GREEN}]${NC} ${WHITE}%3d%%${NC}" "$percent"
+    printf "\r  ${label}: ${GREEN}[${bar_filled}${GRAY}${bar_empty}${GREEN}]${NC} ${WHITE}%3d%%${NC}" "${percent}"
 }
 
 # Complete progress bar with message
@@ -277,13 +280,14 @@ complete_progress() {
 # Load .env file safely
 # Usage: load_env [env_file_path]
 load_env() {
-    local env_file="${1:-$ENV_FILE}"
-    if [[ ! -f "$env_file" ]]; then
-        log_error ".env file not found: $env_file"
+    local env_file="${1:-${ENV_FILE}}"
+    if [[ ! -f "${env_file}" ]]; then
+        log_error ".env file not found: ${env_file}"
         return 1
     fi
     set -a
-    source "$env_file"
+    # shellcheck source=/dev/null # the stack's .env, path chosen at runtime
+    source "${env_file}"
     set +a
 }
 
@@ -291,9 +295,9 @@ load_env() {
 # Usage: value=$(read_env_var "VAR_NAME" [env_file])
 read_env_var() {
     local var_name="$1"
-    local env_file="${2:-$ENV_FILE}"
-    if grep -q "^${var_name}=" "$env_file" 2>/dev/null; then
-        grep "^${var_name}=" "$env_file" | cut -d'=' -f2- | sed 's/^"//' | sed 's/"$//' | sed "s/^'//" | sed "s/'$//"
+    local env_file="${2:-${ENV_FILE}}"
+    if grep -q "^${var_name}=" "${env_file}" 2>/dev/null; then
+        grep "^${var_name}=" "${env_file}" | cut -d'=' -f2- | sed 's/^"//' | sed 's/"$//' | sed "s/^'//" | sed "s/'$//" || true
     fi
 }
 
@@ -302,13 +306,13 @@ read_env_var() {
 write_env_var() {
     local var_name="$1"
     local var_value="$2"
-    local env_file="${3:-$ENV_FILE}"
+    local env_file="${3:-${ENV_FILE}}"
 
-    if grep -q "^${var_name}=" "$env_file" 2>/dev/null; then
-        sed -i.bak "\|^${var_name}=|d" "$env_file"
+    if grep -q "^${var_name}=" "${env_file}" 2>/dev/null; then
+        sed -i.bak "\|^${var_name}=|d" "${env_file}"
         rm -f "${env_file}.bak"
     fi
-    echo "${var_name}=\"${var_value}\"" >> "$env_file"
+    echo "${var_name}=\"${var_value}\"" >> "${env_file}"
 }
 
 # Check if a Docker Compose profile is active
@@ -319,16 +323,17 @@ is_profile_active() {
     # Strip spaces first: Docker Compose trims whitespace around profile names,
     # so "n8n, open-webui" really does activate open-webui. Without this the
     # stack runs a service that every profile check here reports as inactive.
+    # shellcheck disable=SC2154 # COMPOSE_PROFILES comes from .env via load_env
     local profiles="${COMPOSE_PROFILES// /}"
-    [[ -n "$profiles" && ",$profiles," == *",$profile,"* ]]
+    [[ -n "${profiles}" && ",${profiles}," == *",${profile},"* ]]
 }
 
 # Get n8n workers compose file path if profile is active and file exists
 # Usage: path=$(get_n8n_workers_compose) && COMPOSE_FILES+=("-f" "$path")
 get_n8n_workers_compose() {
-    local compose_file="$PROJECT_ROOT/docker-compose.n8n-workers.yml"
-    if [ -f "$compose_file" ] && is_profile_active "n8n"; then
-        echo "$compose_file"
+    local compose_file="${PROJECT_ROOT}/docker-compose.n8n-workers.yml"
+    if [[ -f "${compose_file}" ]] && is_profile_active "n8n"; then
+        echo "${compose_file}"
         return 0
     fi
     return 1
@@ -338,9 +343,9 @@ get_n8n_workers_compose() {
 # and OLLAMA_GPU_DEVICES has a non-empty value (requires load_env first)
 # Usage: path=$(get_ollama_gpu_devices_compose) && COMPOSE_FILES+=("-f" "$path")
 get_ollama_gpu_devices_compose() {
-    local compose_file="$PROJECT_ROOT/docker-compose.ollama-gpu-devices.yml"
-    if [ -f "$compose_file" ] && is_profile_active "gpu-nvidia" && [ -n "${OLLAMA_GPU_DEVICES:-}" ]; then
-        echo "$compose_file"
+    local compose_file="${PROJECT_ROOT}/docker-compose.ollama-gpu-devices.yml"
+    if [[ -f "${compose_file}" ]] && is_profile_active "gpu-nvidia" && [[ -n "${OLLAMA_GPU_DEVICES:-}" ]]; then
+        echo "${compose_file}"
         return 0
     fi
     return 1
@@ -350,9 +355,9 @@ get_ollama_gpu_devices_compose() {
 # active and INVOKEAI_GPU_DEVICES has a non-empty value (requires load_env first)
 # Usage: path=$(get_invokeai_gpu_devices_compose) && COMPOSE_FILES+=("-f" "$path")
 get_invokeai_gpu_devices_compose() {
-    local compose_file="$PROJECT_ROOT/docker-compose.invokeai-gpu-devices.yml"
-    if [ -f "$compose_file" ] && is_profile_active "invokeai-nvidia" && [ -n "${INVOKEAI_GPU_DEVICES:-}" ]; then
-        echo "$compose_file"
+    local compose_file="${PROJECT_ROOT}/docker-compose.invokeai-gpu-devices.yml"
+    if [[ -f "${compose_file}" ]] && is_profile_active "invokeai-nvidia" && [[ -n "${INVOKEAI_GPU_DEVICES:-}" ]]; then
+        echo "${compose_file}"
         return 0
     fi
     return 1
@@ -362,9 +367,9 @@ get_invokeai_gpu_devices_compose() {
 # active and COMFYUI_GPU_DEVICES has a non-empty value (requires load_env first)
 # Usage: path=$(get_comfyui_gpu_devices_compose) && COMPOSE_FILES+=("-f" "$path")
 get_comfyui_gpu_devices_compose() {
-    local compose_file="$PROJECT_ROOT/docker-compose.comfyui-gpu-devices.yml"
-    if [ -f "$compose_file" ] && is_profile_active "comfyui-nvidia" && [ -n "${COMFYUI_GPU_DEVICES:-}" ]; then
-        echo "$compose_file"
+    local compose_file="${PROJECT_ROOT}/docker-compose.comfyui-gpu-devices.yml"
+    if [[ -f "${compose_file}" ]] && is_profile_active "comfyui-nvidia" && [[ -n "${COMFYUI_GPU_DEVICES:-}" ]]; then
+        echo "${compose_file}"
         return 0
     fi
     return 1
@@ -385,13 +390,13 @@ OLLAMA_MAX_INSTANCES=8
 # Usage: count=$(normalized_ollama_instance_count)
 normalized_ollama_instance_count() {
     local count="${OLLAMA_INSTANCE_COUNT:-1}"
-    if ! [[ "$count" =~ ^0*[1-9][0-9]*$ ]]; then
+    if ! [[ "${count}" =~ ^0*[1-9][0-9]*$ ]]; then
         echo 1
         return 0
     fi
-    count=$((10#$count))
-    (( count > OLLAMA_MAX_INSTANCES )) && count=$OLLAMA_MAX_INSTANCES
-    echo "$count"
+    count=$((10#${count}))
+    (( count > OLLAMA_MAX_INSTANCES )) && count=${OLLAMA_MAX_INSTANCES}
+    echo "${count}"
 }
 
 # True when extra Ollama instances are configured but the generated compose file
@@ -399,16 +404,17 @@ normalized_ollama_instance_count() {
 # promises more. The 'git pull' + 'make restart' path never regenerates it.
 # Usage: ollama_instances_missing && log_warning "..."
 ollama_instances_missing() {
-    [ -f "$PROJECT_ROOT/docker-compose.ollama-instances.yml" ] && return 1
+    [[ -f "${PROJECT_ROOT}/docker-compose.ollama-instances.yml" ]] && return 1
+    # shellcheck disable=SC2292 # raw .env value: [ ] reads 08 as 8 like the generator, [[ ]] would fail on it as octal
     [ "${OLLAMA_INSTANCE_COUNT:-1}" -gt 1 ] 2>/dev/null || return 1
     is_profile_active "gpu-nvidia" || is_profile_active "gpu-amd" || is_profile_active "cpu"
 }
 
 get_ollama_instances_compose() {
-    local compose_file="$PROJECT_ROOT/docker-compose.ollama-instances.yml"
-    if [ -f "$compose_file" ] && \
+    local compose_file="${PROJECT_ROOT}/docker-compose.ollama-instances.yml"
+    if [[ -f "${compose_file}" ]] && \
        { is_profile_active "gpu-nvidia" || is_profile_active "gpu-amd" || is_profile_active "cpu"; }; then
-        echo "$compose_file"
+        echo "${compose_file}"
         return 0
     fi
     return 1
@@ -422,8 +428,8 @@ get_ollama_instances_compose() {
 openclaw_init_failed() {
     local state
     state="$(docker inspect openclaw-init --format '{{.State.StartedAt}} {{.State.ExitCode}}' 2>/dev/null)" || return 1
-    [ "${state##* }" != "0" ] && return 0
-    docker logs --since "${state% *}" openclaw-init 2>&1 | grep -q '^openclaw-init: ERROR'
+    [[ "${state##* }" != "0" ]] && return 0
+    { docker logs --since "${state% *}" openclaw-init 2>&1 || true; } | grep -q '^openclaw-init: ERROR'
 }
 
 # Get the Open WebUI PostgreSQL override path if the open-webui profile is
@@ -431,9 +437,9 @@ openclaw_init_failed() {
 # Without it, Open WebUI keeps its SQLite database in the open-webui volume.
 # Usage: path=$(get_open_webui_postgres_compose) && COMPOSE_FILES+=("-f" "$path")
 get_open_webui_postgres_compose() {
-    local compose_file="$PROJECT_ROOT/docker-compose.open-webui-postgres.yml"
-    if [ -f "$compose_file" ] && is_profile_active "open-webui" && [ "${OPEN_WEBUI_DATABASE:-}" = "postgres" ]; then
-        echo "$compose_file"
+    local compose_file="${PROJECT_ROOT}/docker-compose.open-webui-postgres.yml"
+    if [[ -f "${compose_file}" ]] && is_profile_active "open-webui" && [[ "${OPEN_WEBUI_DATABASE:-}" == "postgres" ]]; then
+        echo "${compose_file}"
         return 0
     fi
     return 1
@@ -443,9 +449,9 @@ get_open_webui_postgres_compose() {
 # profile is active and the file exists (issue #134)
 # Usage: path=$(get_neo4j_compose) && COMPOSE_FILES+=("-f" "$path")
 get_neo4j_compose() {
-    local compose_file="$PROJECT_ROOT/docker-compose.neo4j.yml"
-    if [ -f "$compose_file" ] && is_profile_active "neo4j"; then
-        echo "$compose_file"
+    local compose_file="${PROJECT_ROOT}/docker-compose.neo4j.yml"
+    if [[ -f "${compose_file}" ]] && is_profile_active "neo4j"; then
+        echo "${compose_file}"
         return 0
     fi
     return 1
@@ -454,9 +460,9 @@ get_neo4j_compose() {
 # Get Supabase compose file path if profile is active and file exists
 # Usage: path=$(get_supabase_compose) && COMPOSE_FILES+=("-f" "$path")
 get_supabase_compose() {
-    local compose_file="$PROJECT_ROOT/supabase/docker/docker-compose.yml"
-    if [ -f "$compose_file" ] && is_profile_active "supabase"; then
-        echo "$compose_file"
+    local compose_file="${PROJECT_ROOT}/supabase/docker/docker-compose.yml"
+    if [[ -f "${compose_file}" ]] && is_profile_active "supabase"; then
+        echo "${compose_file}"
         return 0
     fi
     return 1
@@ -465,9 +471,9 @@ get_supabase_compose() {
 # Get Dify compose file path if profile is active and file exists
 # Usage: path=$(get_dify_compose) && COMPOSE_FILES+=("-f" "$path")
 get_dify_compose() {
-    local compose_file="$PROJECT_ROOT/dify/docker/docker-compose.yaml"
-    if [ -f "$compose_file" ] && is_profile_active "dify"; then
-        echo "$compose_file"
+    local compose_file="${PROJECT_ROOT}/dify/docker/docker-compose.yaml"
+    if [[ -f "${compose_file}" ]] && is_profile_active "dify"; then
+        echo "${compose_file}"
         return 0
     fi
     return 1
@@ -479,53 +485,53 @@ get_dify_compose() {
 # Usage: build_compose_files_array; docker compose "${COMPOSE_FILES[@]}" up -d
 # Result is stored in global COMPOSE_FILES array
 build_compose_files_array() {
-    COMPOSE_FILES=("-f" "$PROJECT_ROOT/docker-compose.yml")
+    COMPOSE_FILES=("-f" "${PROJECT_ROOT}/docker-compose.yml")
 
     local path
     if path=$(get_n8n_workers_compose); then
-        COMPOSE_FILES+=("-f" "$path")
+        COMPOSE_FILES+=("-f" "${path}")
     fi
     if path=$(get_ollama_instances_compose); then
-        COMPOSE_FILES+=("-f" "$path")
+        COMPOSE_FILES+=("-f" "${path}")
     elif ollama_instances_missing; then
         log_warning "OLLAMA_INSTANCE_COUNT=${OLLAMA_INSTANCE_COUNT} but docker-compose.ollama-instances.yml is missing - only one Ollama instance will start. Regenerate it with: bash scripts/generate_ollama_instances.sh"
     fi
     if path=$(get_ollama_gpu_devices_compose); then
-        COMPOSE_FILES+=("-f" "$path")
-    elif [ -n "${OLLAMA_GPU_DEVICES:-}" ]; then
+        COMPOSE_FILES+=("-f" "${path}")
+    elif [[ -n "${OLLAMA_GPU_DEVICES:-}" ]]; then
         log_warning "OLLAMA_GPU_DEVICES is set but GPU pinning is NOT applied (requires the gpu-nvidia profile and docker-compose.ollama-gpu-devices.yml)"
     fi
     if path=$(get_invokeai_gpu_devices_compose); then
-        COMPOSE_FILES+=("-f" "$path")
-    elif [ -n "${INVOKEAI_GPU_DEVICES:-}" ]; then
+        COMPOSE_FILES+=("-f" "${path}")
+    elif [[ -n "${INVOKEAI_GPU_DEVICES:-}" ]]; then
         log_warning "INVOKEAI_GPU_DEVICES is set but GPU pinning is NOT applied (requires the invokeai-nvidia profile and docker-compose.invokeai-gpu-devices.yml)"
     fi
     if path=$(get_comfyui_gpu_devices_compose); then
-        COMPOSE_FILES+=("-f" "$path")
-    elif [ -n "${COMFYUI_GPU_DEVICES:-}" ]; then
+        COMPOSE_FILES+=("-f" "${path}")
+    elif [[ -n "${COMFYUI_GPU_DEVICES:-}" ]]; then
         log_warning "COMFYUI_GPU_DEVICES is set but GPU pinning is NOT applied (requires the comfyui-nvidia profile and docker-compose.comfyui-gpu-devices.yml)"
     fi
     if path=$(get_open_webui_postgres_compose); then
-        COMPOSE_FILES+=("-f" "$path")
-    elif is_profile_active "open-webui" && [ "${OPEN_WEBUI_DATABASE:-}" = "postgres" ]; then
+        COMPOSE_FILES+=("-f" "${path}")
+    elif is_profile_active "open-webui" && [[ "${OPEN_WEBUI_DATABASE:-}" == "postgres" ]]; then
         log_error "OPEN_WEBUI_DATABASE=postgres but docker-compose.open-webui-postgres.yml is missing - Open WebUI will start on SQLite and appear EMPTY. Restore the file or set OPEN_WEBUI_DATABASE=sqlite in .env."
     fi
     if path=$(get_neo4j_compose); then
-        COMPOSE_FILES+=("-f" "$path")
+        COMPOSE_FILES+=("-f" "${path}")
     elif is_profile_active "neo4j"; then
         log_warning "neo4j profile is active but docker-compose.neo4j.yml is missing - Bolt (7687) is NOT published, so Neo4j Browser cannot connect. Restore it with: git checkout -- docker-compose.neo4j.yml"
     fi
     if path=$(get_supabase_compose); then
-        COMPOSE_FILES+=("-f" "$path")
+        COMPOSE_FILES+=("-f" "${path}")
     fi
     if path=$(get_dify_compose); then
-        COMPOSE_FILES+=("-f" "$path")
+        COMPOSE_FILES+=("-f" "${path}")
     fi
 
     # Include user overrides last (highest precedence)
-    local override="$PROJECT_ROOT/docker-compose.override.yml"
-    if [ -f "$override" ]; then
-        COMPOSE_FILES+=("-f" "$override")
+    local override="${PROJECT_ROOT}/docker-compose.override.yml"
+    if [[ -f "${override}" ]]; then
+        COMPOSE_FILES+=("-f" "${override}")
     fi
 }
 
@@ -535,11 +541,11 @@ compose_with_retry() {
     shift
     for ((attempt = 1; ; attempt++)); do
         docker compose -p localai "$@" && return 0
-        if [ "$attempt" -ge "$attempts" ]; then
-            log_error "$label failed after $attempts attempts."
+        if [[ "${attempt}" -ge "${attempts}" ]]; then
+            log_error "${label} failed after ${attempts} attempts."
             return 1
         fi
-        log_warning "$label failed (attempt $attempt/$attempts), retrying in $((attempt * 15))s..."
+        log_warning "${label} failed (attempt ${attempt}/${attempts}), retrying in $((attempt * 15))s..."
         sleep $((attempt * 15))
     done
 }
@@ -562,13 +568,13 @@ pull_images_with_retry() {
         log_error "Could not list services from the compose files."
         return 1
     fi
-    total=$(wc -l <<< "$services" | tr -d ' ')
-    for svc in $services; do
+    total=$(wc -l <<< "${services}" | tr -d ' ' || true)
+    for svc in ${services}; do
         n=$((n + 1))
-        log_info "Pulling $svc ($n/$total)..."
-        compose_with_retry "Pull of $svc" "${COMPOSE_FILES[@]}" pull --ignore-buildable "$svc" || FAILED_PULLS+=("$svc")
+        log_info "Pulling ${svc} (${n}/${total})..."
+        compose_with_retry "Pull of ${svc}" "${COMPOSE_FILES[@]}" pull --ignore-buildable "${svc}" || FAILED_PULLS+=("${svc}")
     done
-    [ ${#FAILED_PULLS[@]} -eq 0 ]
+    [[ ${#FAILED_PULLS[@]} -eq 0 ]]
 }
 
 #=============================================================================
@@ -579,9 +585,9 @@ pull_images_with_retry() {
 # Usage: require_command "docker" "Install Docker: https://docs.docker.com/engine/install/"
 require_command() {
     local cmd="$1"
-    local install_hint="${2:-Please install $cmd}"
-    if ! command -v "$cmd" &> /dev/null; then
-        log_error "'$cmd' not found. $install_hint"
+    local install_hint="${2:-Please install ${cmd}}"
+    if ! command -v "${cmd}" &> /dev/null; then
+        log_error "'${cmd}' not found. ${install_hint}"
         exit 1
     fi
 }
@@ -589,15 +595,15 @@ require_command() {
 # Cleanup .bak files created by sed -i
 # Usage: cleanup_bak_files [directory]
 cleanup_bak_files() {
-    local directory="${1:-$PROJECT_ROOT}"
-    find "$directory" -maxdepth 1 -name "*.bak" -type f -delete 2>/dev/null || true
+    local directory="${1:-${PROJECT_ROOT}}"
+    find "${directory}" -maxdepth 1 -name "*.bak" -type f -delete 2>/dev/null || true
 }
 
 # Escape string for JSON output
 # Usage: escaped=$(json_escape "string with \"quotes\"")
 json_escape() {
     local str="$1"
-    printf '%s' "$str" | sed 's/\\/\\\\/g; s/"/\\"/g; s/	/\\t/g' | tr -d '\n\r'
+    printf '%s' "${str}" | sed 's/\\/\\\\/g; s/"/\\"/g; s/	/\\t/g' | tr -d '\n\r' || true
 }
 
 #=============================================================================
@@ -608,9 +614,9 @@ json_escape() {
 # Usage: require_file "/path/to/file" "Custom error message"
 require_file() {
     local file="$1"
-    local error_msg="${2:-File not found: $file}"
-    if [[ ! -f "$file" ]]; then
-        log_error "$error_msg"
+    local error_msg="${2:-File not found: ${file}}"
+    if [[ ! -f "${file}" ]]; then
+        log_error "${error_msg}"
         exit 1
     fi
 }
@@ -619,8 +625,8 @@ require_file() {
 # Usage: ensure_file_exists "/path/to/file"
 ensure_file_exists() {
     local file="$1"
-    if [[ ! -f "$file" ]]; then
-        touch "$file"
+    if [[ ! -f "${file}" ]]; then
+        touch "${file}"
     fi
 }
 
@@ -632,13 +638,13 @@ ensure_file_exists() {
 # Usage: update_compose_profiles "n8n,monitoring,portainer" [env_file]
 update_compose_profiles() {
     local profiles="$1"
-    local env_file="${2:-$ENV_FILE}"
-    ensure_file_exists "$env_file"
-    if grep -q "^COMPOSE_PROFILES=" "$env_file"; then
-        sed -i.bak "\|^COMPOSE_PROFILES=|d" "$env_file"
+    local env_file="${2:-${ENV_FILE}}"
+    ensure_file_exists "${env_file}"
+    if grep -q "^COMPOSE_PROFILES=" "${env_file}"; then
+        sed -i.bak "\|^COMPOSE_PROFILES=|d" "${env_file}"
         rm -f "${env_file}.bak"
     fi
-    echo "COMPOSE_PROFILES=${profiles}" >> "$env_file"
+    echo "COMPOSE_PROFILES=${profiles}" >> "${env_file}"
 }
 
 # Remove one profile from a comma-separated COMPOSE_PROFILES value and print the
@@ -648,10 +654,10 @@ remove_compose_profile() {
     local profiles="${1// /}"
     local profile="$2"
     local -a items kept=()
-    IFS=',' read -r -a items <<< "$profiles"
+    IFS=',' read -r -a items <<< "${profiles}"
     local p
     for p in "${items[@]}"; do
-        [[ -z "$p" || "$p" == "$profile" ]] || kept+=("$p")
+        [[ -z "${p}" || "${p}" == "${profile}" ]] || kept+=("${p}")
     done
     (IFS=','; echo "${kept[*]}")
 }
@@ -664,15 +670,15 @@ ORIGINAL_DEBIAN_FRONTEND=""
 # Save current DEBIAN_FRONTEND and set to dialog for whiptail
 # Usage: save_debian_frontend
 save_debian_frontend() {
-    ORIGINAL_DEBIAN_FRONTEND="$DEBIAN_FRONTEND"
+    ORIGINAL_DEBIAN_FRONTEND="${DEBIAN_FRONTEND}"
     export DEBIAN_FRONTEND=dialog
 }
 
 # Restore original DEBIAN_FRONTEND value
 # Usage: restore_debian_frontend
 restore_debian_frontend() {
-    if [[ -n "$ORIGINAL_DEBIAN_FRONTEND" ]]; then
-        export DEBIAN_FRONTEND="$ORIGINAL_DEBIAN_FRONTEND"
+    if [[ -n "${ORIGINAL_DEBIAN_FRONTEND}" ]]; then
+        export DEBIAN_FRONTEND="${ORIGINAL_DEBIAN_FRONTEND}"
     else
         unset DEBIAN_FRONTEND
     fi
@@ -687,7 +693,7 @@ restore_debian_frontend() {
 gen_random() {
     local length="$1"
     local characters="$2"
-    head /dev/urandom | tr -dc "$characters" | head -c "$length"
+    head /dev/urandom | tr -dc "${characters}" | head -c "${length}" || true
 }
 
 # Generate alphanumeric password
@@ -701,7 +707,7 @@ gen_password() {
 gen_hex() {
     local length="$1"
     local bytes=$(( (length + 1) / 2 ))
-    openssl rand -hex "$bytes" | head -c "$length"
+    openssl rand -hex "${bytes}" | head -c "${length}" || true
 }
 
 # Generate base64 string
@@ -709,7 +715,7 @@ gen_hex() {
 gen_base64() {
     local length="$1"
     local bytes=$(( (length * 3 + 3) / 4 ))
-    openssl rand -base64 "$bytes" | head -c "$length"
+    openssl rand -base64 "${bytes}" | head -c "${length}" || true
 }
 
 # Caddy image that hashes basic-auth passwords, so no Caddy package is needed on
@@ -720,16 +726,17 @@ CADDY_HASH_IMAGE="docker.io/library/caddy:2-alpine"
 # fails or the output is not bcrypt. Usage: hash=$(generate_bcrypt_hash "pw")
 generate_bcrypt_hash() {
     local plaintext="$1" hash
+    # shellcheck disable=SC2016 # literal bcrypt regex: the $ signs are not expansions
     local bcrypt_re='^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$'
-    [[ -n "$plaintext" ]] || return 0
+    [[ -n "${plaintext}" ]] || return 0
     # --network none: hashing needs no network; the daemon still pulls a missing image
-    hash=$(printf '%s\n' "$plaintext" | docker run --rm -i --network none "$CADDY_HASH_IMAGE" \
+    hash=$(printf '%s\n' "${plaintext}" | docker run --rm -i --network none "${CADDY_HASH_IMAGE}" \
         caddy hash-password --algorithm bcrypt) || return 1
-    if [[ ! "$hash" =~ $bcrypt_re ]]; then
+    if [[ ! "${hash}" =~ ${bcrypt_re} ]]; then
         log_error "caddy hash-password returned no bcrypt hash (got ${#hash} characters)"
         return 1
     fi
-    printf '%s\n' "$hash"
+    printf '%s\n' "${hash}"
 }
 
 # Installers before 1.16.4 added Caddy's Cloudsmith apt repository; it answers
@@ -737,15 +744,15 @@ generate_bcrypt_hash() {
 remove_legacy_caddy_apt_source() {
     local f removed=false
     for f in /etc/apt/sources.list.d/caddy-stable.list /usr/share/keyrings/caddy-stable-archive-keyring.gpg; do
-        if [[ -e "$f" ]]; then
-            if rm -f "$f"; then
+        if [[ -e "${f}" ]]; then
+            if rm -f "${f}"; then
                 removed=true
             else
-                log_warning "Could not remove $f; apt update fails with 402 until it is gone: sudo rm -f $f"
+                log_warning "Could not remove ${f}; apt update fails with 402 until it is gone: sudo rm -f ${f}"
             fi
         fi
     done
-    if [[ "$removed" == true ]]; then
+    if [[ "${removed}" == true ]]; then
         log_info "Removed the legacy Caddy apt repository (dl.cloudsmith.io answers 402)."
     fi
 }
@@ -758,7 +765,7 @@ remove_legacy_caddy_apt_source() {
 # Usage: validate_positive_integer "5" && echo "valid"
 validate_positive_integer() {
     local value="$1"
-    [[ "$value" =~ ^0*[1-9][0-9]*$ ]]
+    [[ "${value}" =~ ^0*[1-9][0-9]*$ ]]
 }
 
 #=============================================================================
@@ -786,16 +793,16 @@ wt_get_size() {
     local width=$((term_cols - 4))
 
     # Apply min/max constraints
-    [[ $height -lt 10 ]] && height=10
-    [[ $height -gt 40 ]] && height=40
-    [[ $width -lt 60 ]] && width=60
-    [[ $width -gt 120 ]] && width=120
+    [[ ${height} -lt 10 ]] && height=10
+    [[ ${height} -gt 40 ]] && height=40
+    [[ ${width} -lt 60 ]] && width=60
+    [[ ${width} -gt 120 ]] && width=120
 
     # List height for checklists/menus (leave room for title, prompt, buttons)
     local list_height=$((height - 8))
-    [[ $list_height -lt 5 ]] && list_height=5
+    [[ ${list_height} -lt 5 ]] && list_height=5
 
-    echo "WT_HEIGHT=$height WT_WIDTH=$width WT_LIST_HEIGHT=$list_height"
+    echo "WT_HEIGHT=${height} WT_WIDTH=${width} WT_LIST_HEIGHT=${list_height}"
 }
 
 # Input box with adaptive sizing
@@ -805,12 +812,13 @@ wt_input() {
     local title="$1"
     local prompt="$2"
     local default_value="$3"
-    eval "$(wt_get_size)"
+    eval "$(wt_get_size || true)"
     local result
-    result=$(whiptail --title "$title" --inputbox "$prompt" "$WT_HEIGHT" "$WT_WIDTH" "$default_value" 3>&1 1>&2 2>&3)
+    # shellcheck disable=SC2154 # WT_HEIGHT/WT_WIDTH are set by eval "$(wt_get_size)" above
+    result=$(whiptail --title "${title}" --inputbox "${prompt}" "${WT_HEIGHT}" "${WT_WIDTH}" "${default_value}" 3>&1 1>&2 2>&3)
     local status=$?
-    [[ $status -ne 0 ]] && return 1
-    echo "$result"
+    [[ ${status} -ne 0 ]] && return 1
+    echo "${result}"
     return 0
 }
 
@@ -820,12 +828,12 @@ wt_input() {
 wt_password() {
     local title="$1"
     local prompt="$2"
-    eval "$(wt_get_size)"
+    eval "$(wt_get_size || true)"
     local result
-    result=$(whiptail --title "$title" --passwordbox "$prompt" "$WT_HEIGHT" "$WT_WIDTH" 3>&1 1>&2 2>&3)
+    result=$(whiptail --title "${title}" --passwordbox "${prompt}" "${WT_HEIGHT}" "${WT_WIDTH}" 3>&1 1>&2 2>&3)
     local status=$?
-    [[ $status -ne 0 ]] && return 1
-    echo "$result"
+    [[ ${status} -ne 0 ]] && return 1
+    echo "${result}"
     return 0
 }
 
@@ -836,12 +844,12 @@ wt_yesno() {
     local title="$1"
     local prompt="$2"
     local default_choice="$3"
-    eval "$(wt_get_size)"
+    eval "$(wt_get_size || true)"
     local height=$((WT_HEIGHT < 12 ? WT_HEIGHT : 12))
-    if [ "$default_choice" = "yes" ]; then
-        whiptail --title "$title" --yesno "$prompt" "$height" "$WT_WIDTH"
+    if [[ "${default_choice}" == "yes" ]]; then
+        whiptail --title "${title}" --yesno "${prompt}" "${height}" "${WT_WIDTH}"
     else
-        whiptail --title "$title" --defaultno --yesno "$prompt" "$height" "$WT_WIDTH"
+        whiptail --title "${title}" --defaultno --yesno "${prompt}" "${height}" "${WT_WIDTH}"
     fi
 }
 
@@ -850,9 +858,9 @@ wt_yesno() {
 wt_msg() {
     local title="$1"
     local message="$2"
-    eval "$(wt_get_size)"
+    eval "$(wt_get_size || true)"
     local height=$((WT_HEIGHT < 12 ? WT_HEIGHT : 12))
-    whiptail --title "$title" --msgbox "$message" "$height" "$WT_WIDTH"
+    whiptail --title "${title}" --msgbox "${message}" "${height}" "${WT_WIDTH}"
 }
 
 # Checklist (multiple selection) with adaptive sizing
@@ -862,8 +870,9 @@ wt_checklist() {
     local title="$1"
     local prompt="$2"
     shift 2
-    eval "$(wt_get_size)"
-    whiptail --title "$title" --checklist "$prompt" "$WT_HEIGHT" "$WT_WIDTH" "$WT_LIST_HEIGHT" "$@" 3>&1 1>&2 2>&3
+    eval "$(wt_get_size || true)"
+    # shellcheck disable=SC2154 # WT_LIST_HEIGHT is set by eval "$(wt_get_size)" above
+    whiptail --title "${title}" --checklist "${prompt}" "${WT_HEIGHT}" "${WT_WIDTH}" "${WT_LIST_HEIGHT}" "$@" 3>&1 1>&2 2>&3
 }
 
 # Radiolist (single selection) with adaptive sizing
@@ -874,8 +883,8 @@ wt_radiolist() {
     local prompt="$2"
     local default_item="$3"
     shift 3
-    eval "$(wt_get_size)"
-    whiptail --title "$title" --default-item "$default_item" --radiolist "$prompt" "$WT_HEIGHT" "$WT_WIDTH" "$WT_LIST_HEIGHT" "$@" 3>&1 1>&2 2>&3
+    eval "$(wt_get_size || true)"
+    whiptail --title "${title}" --default-item "${default_item}" --radiolist "${prompt}" "${WT_HEIGHT}" "${WT_WIDTH}" "${WT_LIST_HEIGHT}" "$@" 3>&1 1>&2 2>&3
 }
 
 # Menu (item selection) with adaptive sizing
@@ -885,8 +894,8 @@ wt_menu() {
     local title="$1"
     local prompt="$2"
     shift 2
-    eval "$(wt_get_size)"
-    whiptail --title "$title" --menu "$prompt" "$WT_HEIGHT" "$WT_WIDTH" "$WT_LIST_HEIGHT" "$@" 3>&1 1>&2 2>&3
+    eval "$(wt_get_size || true)"
+    whiptail --title "${title}" --menu "${prompt}" "${WT_HEIGHT}" "${WT_WIDTH}" "${WT_LIST_HEIGHT}" "$@" 3>&1 1>&2 2>&3
 }
 
 # Safe parser for whiptail checklist results (replaces eval)
@@ -898,7 +907,7 @@ wt_parse_choices() {
     arr=()
     # Remove quotes and split by spaces
     local cleaned="${choices//\"/}"
-    read -ra arr <<< "$cleaned"
+    read -ra arr <<< "${cleaned}"
 }
 
 #=============================================================================
@@ -916,19 +925,19 @@ cleanup_legacy_n8n_workers() {
     log_info "Checking for legacy n8n worker containers..."
 
     for i in {1..10}; do
-        container_name="localai-n8n-worker-$i"
+        container_name="localai-n8n-worker-${i}"
 
         # Check if container exists (running or stopped)
-        if docker ps -a --format '{{.Names}}' | grep -q "^${container_name}$"; then
-            log_info "Removing legacy container: $container_name"
-            docker stop "$container_name" 2>/dev/null || true
-            docker rm -f "$container_name" 2>/dev/null || true
+        if { docker ps -a --format '{{.Names}}' || true; } | grep -q "^${container_name}$"; then
+            log_info "Removing legacy container: ${container_name}"
+            docker stop "${container_name}" 2>/dev/null || true
+            docker rm -f "${container_name}" 2>/dev/null || true
             removed_count=$((removed_count + 1))
         fi
     done
 
-    if [ $removed_count -gt 0 ]; then
-        log_success "Removed $removed_count legacy n8n worker container(s)"
+    if [[ "${removed_count}" -gt 0 ]]; then
+        log_success "Removed ${removed_count} legacy n8n worker container(s)"
     else
         log_info "No legacy n8n worker containers found"
     fi
@@ -943,7 +952,7 @@ cleanup_legacy_n8n_workers() {
 # Usage: cleanup_stale_ollama_instances <keep_count> <max_instances>
 cleanup_stale_ollama_instances() {
     local keep="${1:-1}"
-    local max="${2:-$OLLAMA_MAX_INSTANCES}"
+    local max="${2:-${OLLAMA_MAX_INSTANCES}}"
     local i container_name
     local removed=0
     local failed=0
@@ -963,18 +972,18 @@ cleanup_stale_ollama_instances() {
         # picks when hand-rolling a second Ollama before this feature existed,
         # and this loop runs on every install/update - an unfiltered name match
         # would 'docker rm -f' their container.
-        if docker ps -a --filter "label=com.docker.compose.project=localai" \
-               --format '{{.Names}}' 2>/dev/null | grep -q "^${container_name}$"; then
-            log_info "Removing stale Ollama instance container: $container_name"
-            docker stop "$container_name" >/dev/null 2>&1 || true
+        if { docker ps -a --filter "label=com.docker.compose.project=localai" \
+               --format '{{.Names}}' 2>/dev/null || true; } | grep -q "^${container_name}$"; then
+            log_info "Removing stale Ollama instance container: ${container_name}"
+            docker stop "${container_name}" >/dev/null 2>&1 || true
             # Branch on the real result: 'removed' must count containers that
             # are actually gone, not ones we merely tried to remove. A silent
             # failure here leaves an orphan holding a GPU - exactly what this
             # function exists to prevent.
-            if docker rm -f "$container_name" >/dev/null 2>&1; then
+            if docker rm -f "${container_name}" >/dev/null 2>&1; then
                 removed=$((removed + 1))
             else
-                log_error "Failed to remove stale Ollama container '$container_name'. It may still be running and holding a GPU. Remove it manually: docker rm -f $container_name"
+                log_error "Failed to remove stale Ollama container '${container_name}'. It may still be running and holding a GPU. Remove it manually: docker rm -f ${container_name}"
                 failed=$((failed + 1))
             fi
         fi
@@ -984,11 +993,11 @@ cleanup_stale_ollama_instances() {
     # where a false &&-list reaching the end of a function makes it return 1.
     # The explicit 'return 0' below covers that today; keep the shape anyway so
     # adding a statement here cannot reintroduce it.
-    if [ "$removed" -gt 0 ]; then
-        log_success "Removed $removed stale Ollama instance container(s)"
+    if [[ "${removed}" -gt 0 ]]; then
+        log_success "Removed ${removed} stale Ollama instance container(s)"
     fi
-    if [ "$failed" -gt 0 ]; then
-        log_warning "$failed stale Ollama instance container(s) could not be removed - see the errors above"
+    if [[ "${failed}" -gt 0 ]]; then
+        log_warning "${failed} stale Ollama instance container(s) could not be removed - see the errors above"
     fi
     return 0
 }
@@ -1018,32 +1027,32 @@ cleanup_stale_n8n_workers() {
     fi
     # Only this stack's containers. 'sort' puts n8n-runner-* before n8n-worker-*,
     # so each runner goes before the worker whose network namespace it shares.
-    names="$(printf '%s\n' "$all" | grep -E '^n8n-(worker|runner)-[0-9]+$' | sort)" || true
-    for name in $names; do
-        if [ "${name##*-}" -gt "$keep" ]; then
-            log_info "Removing stale n8n container: $name"
+    names="$(printf '%s\n' "${all}" | grep -E '^n8n-(worker|runner)-[0-9]+$' | sort)" || true
+    for name in ${names}; do
+        if [[ "${name##*-}" -gt "${keep}" ]]; then
+            log_info "Removing stale n8n container: ${name}"
             # SIGTERM first, like 'down': a worker finishes its running executions
             # (n8n's default graceful shutdown is 30s); a plain 'rm -f' kills them
             # mid-step and the queue may run them again.
             # If the stop fails, leave it running rather than SIGKILL it with 'rm -f'
-            if ! docker stop -t 30 "$name" >/dev/null 2>&1; then
-                log_error "Failed to stop stale n8n container '$name'; left running so its executions are not killed. Remove it manually: docker stop -t 30 $name && docker rm $name"
+            if ! docker stop -t 30 "${name}" >/dev/null 2>&1; then
+                log_error "Failed to stop stale n8n container '${name}'; left running so its executions are not killed. Remove it manually: docker stop -t 30 ${name} && docker rm ${name}"
                 failed=$((failed + 1))
-            elif docker rm "$name" >/dev/null 2>&1; then
+            elif docker rm "${name}" >/dev/null 2>&1; then
                 removed=$((removed + 1))
             else
-                log_error "Stopped stale n8n container '$name' but could not remove it. Remove it manually: docker rm $name"
+                log_error "Stopped stale n8n container '${name}' but could not remove it. Remove it manually: docker rm ${name}"
                 failed=$((failed + 1))
             fi
         fi
     done
 
     # if/fi, not '&&': see cleanup_stale_ollama_instances
-    if [ "$removed" -gt 0 ]; then
-        log_success "Removed $removed stale n8n worker/runner container(s)"
+    if [[ "${removed}" -gt 0 ]]; then
+        log_success "Removed ${removed} stale n8n worker/runner container(s)"
     fi
-    if [ "$failed" -gt 0 ]; then
-        log_warning "$failed stale n8n worker/runner container(s) could not be removed - see the errors above"
+    if [[ "${failed}" -gt 0 ]]; then
+        log_warning "${failed} stale n8n worker/runner container(s) could not be removed - see the errors above"
     fi
     return 0
 }
@@ -1056,10 +1065,10 @@ cleanup_legacy_postgresus() {
     local container_name="postgresus"
 
     # Check if container exists (running or stopped)
-    if docker ps -a --format '{{.Names}}' | grep -q "^${container_name}$"; then
+    if { docker ps -a --format '{{.Names}}' || true; } | grep -q "^${container_name}$"; then
         log_info "Found legacy postgresus container, migrating to databasus..."
-        docker stop "$container_name" 2>/dev/null || true
-        docker rm -f "$container_name" 2>/dev/null || true
+        docker stop "${container_name}" 2>/dev/null || true
+        docker rm -f "${container_name}" 2>/dev/null || true
         log_success "Legacy postgresus container removed. Databasus will use existing data via volume alias."
     fi
 }
@@ -1071,24 +1080,24 @@ cleanup_legacy_supabase_kong() {
     local container_name="supabase-kong"
     local listing labels
     # Decided by the exit code, never by Docker's error wording; stderr stays out of the labels
-    if ! listing=$(docker ps -a --filter "name=$container_name" --format '{{.Names}}'$'\t''{{.Label "com.docker.compose.project"}}/{{.Label "com.docker.compose.service"}}'); then
+    if ! listing=$(docker ps -a --filter "name=${container_name}" --format '{{.Names}}'$'\t''{{.Label "com.docker.compose.project"}}/{{.Label "com.docker.compose.service"}}'); then
         log_error "Could not check for a leftover supabase-kong container (see the Docker error above)."
         return 1
     fi
     # The name filter also matches substrings
-    labels=$(awk -F'\t' -v n="$container_name" '$1 == n {print $2; exit}' <<< "$listing")
-    [ -z "$labels" ] && return 0
-    if [ "$labels" = "localai/kong" ]; then
+    labels=$(awk -F'\t' -v n="${container_name}" '$1 == n {print $2; exit}' <<< "${listing}")
+    [[ -z "${labels}" ]] && return 0
+    if [[ "${labels}" == "localai/kong" ]]; then
         log_info "Found the old Supabase Kong gateway container, removing it so Envoy can bind port 8000..."
         # Failing here, under the caller's set -e, stops it before 'down' while the stack still runs
-        if ! docker rm -f "$container_name" >/dev/null; then
-            log_error "Could not remove supabase-kong; it still holds port 8000 and Supabase would not start. Remove it manually: docker rm -f $container_name"
+        if ! docker rm -f "${container_name}" >/dev/null; then
+            log_error "Could not remove supabase-kong; it still holds port 8000 and Supabase would not start. Remove it manually: docker rm -f ${container_name}"
             return 1
         fi
         log_success "Legacy supabase-kong container removed."
     else
-        [ "$labels" = "/" ] && labels="no Compose labels"
-        log_warning "A supabase-kong container not created by this stack ($labels) exists; if it holds port 8000, Supabase's Envoy gateway cannot start."
+        [[ "${labels}" == "/" ]] && labels="no Compose labels"
+        log_warning "A supabase-kong container not created by this stack (${labels}) exists; if it holds port 8000, Supabase's Envoy gateway cannot start."
     fi
 }
 
@@ -1104,11 +1113,11 @@ cleanup_legacy_comfyui() {
     local labels
     # Both labels in one inspect: a "comfyui" container from another Compose
     # project must not be touched, even though the name would collide anyway.
-    labels=$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project" }}/{{ index .Config.Labels "com.docker.compose.service" }}' "$container_name" 2>/dev/null) || return 0
-    if [ "$labels" = "localai/comfyui" ]; then
+    labels=$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project" }}/{{ index .Config.Labels "com.docker.compose.service" }}' "${container_name}" 2>/dev/null) || return 0
+    if [[ "${labels}" == "localai/comfyui" ]]; then
         log_info "Found pre-1.13 ComfyUI container, removing it so the hardware-specific service can take its place..."
-        docker stop "$container_name" 2>/dev/null || true
-        docker rm -f "$container_name" 2>/dev/null || true
+        docker stop "${container_name}" 2>/dev/null || true
+        docker rm -f "${container_name}" 2>/dev/null || true
         log_success "Legacy comfyui container removed. Models and custom nodes were never stored in it."
     fi
 }
@@ -1128,7 +1137,7 @@ cleanup_removed_hermes() {
         new_profiles="${new_profiles//,hermes,/,}"
         new_profiles="${new_profiles#,}"
         new_profiles="${new_profiles%,}"
-        if update_compose_profiles "$new_profiles"; then
+        if update_compose_profiles "${new_profiles}"; then
             log_info "Removed 'hermes' from COMPOSE_PROFILES (Hermes Agent is no longer part of the stack)."
         else
             log_warning "Could not update COMPOSE_PROFILES in .env (is it writable?). Remove 'hermes' from it manually."
@@ -1136,10 +1145,10 @@ cleanup_removed_hermes() {
     fi
 
     # Remove the container if it exists (running or stopped)
-    if docker ps -a --format '{{.Names}}' | grep -q "^${container_name}$"; then
+    if { docker ps -a --format '{{.Names}}' || true; } | grep -q "^${container_name}$"; then
         log_info "Removing Hermes Agent container (service removed from the stack)..."
-        docker stop "$container_name" >/dev/null 2>&1 || true
-        if docker rm -f "$container_name" >/dev/null 2>&1; then
+        docker stop "${container_name}" >/dev/null 2>&1 || true
+        if docker rm -f "${container_name}" >/dev/null 2>&1; then
             log_success "Hermes container removed. Your data in ./hermes is left untouched."
         else
             log_warning "Could not remove the 'hermes' container automatically. Remove it manually: docker rm -f hermes"
@@ -1149,8 +1158,8 @@ cleanup_removed_hermes() {
     # A leftover hermes block in docker-compose.override.yml (the old README
     # suggested one for the docker.sock mount) now breaks 'docker compose'
     # because the base service no longer exists - warn with the actual fix
-    local override_file="$PROJECT_ROOT/docker-compose.override.yml"
-    if [ -f "$override_file" ] && grep -Eq '^[[:space:]]+hermes:[[:space:]]*(#|$)' "$override_file"; then
+    local override_file="${PROJECT_ROOT}/docker-compose.override.yml"
+    if [[ -f "${override_file}" ]] && grep -Eq '^[[:space:]]+hermes:[[:space:]]*(#|$)' "${override_file}"; then
         log_warning "docker-compose.override.yml contains a 'hermes:' service block, but Hermes was removed from the stack. Delete that block from the file, or 'docker compose' commands will fail."
     fi
 }
@@ -1165,11 +1174,11 @@ cleanup_removed_hermes() {
 # with a bare sed/echo error, so this reports and continues instead.
 # Usage: _retire_legacy_kong_key KEY INSECURE_DEFAULT HARDENED_VALUE [env_file]
 _retire_legacy_kong_key() {
-    local key="$1" insecure="$2" hardened="$3" file="${4:-$ENV_FILE}"
+    local key="$1" insecure="$2" hardened="$3" file="${4:-${ENV_FILE}}"
 
-    [ "$(read_env_var "$key" "$file")" = "$insecure" ] || return 0
-    if ! write_env_var "$key" "$hardened" "$file"; then
-        log_error "Could not rewrite $key in $file (permission denied?). Set $key=$hardened manually; until then the Supabase gateway falls back to $key if API_GW_HTTP_PORT is unset."
+    [[ "$(read_env_var "${key}" "${file}" || true)" == "${insecure}" ]] || return 0
+    if ! write_env_var "${key}" "${hardened}" "${file}"; then
+        log_error "Could not rewrite ${key} in ${file} (permission denied?). Set ${key}=${hardened} manually; until then the Supabase gateway falls back to ${key} if API_GW_HTTP_PORT is unset."
     fi
     return 0
 }
@@ -1201,29 +1210,29 @@ harden_supabase_gateway_bind() {
     profiles=$(read_env_var "COMPOSE_PROFILES")
     [[ ",${profiles}," == *",supabase,"* ]] || return 0
 
-    local sb_env="$PROJECT_ROOT/supabase/docker/.env"
+    local sb_env="${PROJECT_ROOT}/supabase/docker/.env"
     local default_bind="127.0.0.1:8000"
     local bind legacy_kong gw_port
 
     # Seed the root .env when the key has never existed. This also covers the
     # 'git pull' + 'make restart' path, which never runs 03_generate_secrets.sh.
     bind=$(read_env_var "API_GW_HTTP_PORT")
-    if [ -z "$bind" ]; then
+    if [[ -z "${bind}" ]]; then
         # Upstream precedence is API_GW_HTTP_PORT -> KONG_HTTP_PORT -> 8000, so
         # seeding API_GW_HTTP_PORT overrides whatever the legacy key says. Carry
         # the user's own choice across instead of silently moving their gateway.
         legacy_kong=$(read_env_var "KONG_HTTP_PORT")
-        if [[ "$legacy_kong" == *:* ]]; then
+        if [[ "${legacy_kong}" == *:* ]]; then
             # Already an explicit address: the template's own 127.0.0.1:8000 on
             # a fresh install, or a deliberate 0.0.0.0/LAN opt-out. Carry it
             # across verbatim - do NOT return early here, or the fresh install
             # would never get API_GW_HTTP_PORT seeded or synced at all, leaving
             # the bind to depend solely on upstream's legacy fallback.
-            default_bind="$legacy_kong"
+            default_bind="${legacy_kong}"
         else
             gw_port="8000"
-            if [[ "$legacy_kong" =~ ^[0-9]+$ ]]; then
-                gw_port="$legacy_kong"
+            if [[ "${legacy_kong}" =~ ^[0-9]+$ ]]; then
+                gw_port="${legacy_kong}"
             fi
             default_bind="127.0.0.1:${gw_port}"
         fi
@@ -1231,15 +1240,15 @@ harden_supabase_gateway_bind() {
         # Check the write: .env is often root-owned (see 08_fix_permissions.sh),
         # and an unchecked failure under the caller's 'set -e' would abort
         # 'make restart' with a bare "Permission denied" from deep inside utils.sh.
-        if ! write_env_var "API_GW_HTTP_PORT" "$default_bind"; then
-            log_error "Could not write API_GW_HTTP_PORT to $ENV_FILE (permission denied?). The Supabase API gateway will stay bound to all interfaces (issue #108). Fix ownership of .env, or set API_GW_HTTP_PORT=${default_bind} manually, then re-run."
+        if ! write_env_var "API_GW_HTTP_PORT" "${default_bind}"; then
+            log_error "Could not write API_GW_HTTP_PORT to ${ENV_FILE} (permission denied?). The Supabase API gateway will stay bound to all interfaces (issue #108). Fix ownership of .env, or set API_GW_HTTP_PORT=${default_bind} manually, then re-run."
             # Return success on purpose: an unwritable .env is a pre-existing
             # condition and must not stop the user restarting their stack. The
             # error above and the 'make doctor' Exposed Ports check surface it.
             return 0
         fi
-        bind="$default_bind"
-        if [[ "$default_bind" == 127.0.0.1:* ]]; then
+        bind="${default_bind}"
+        if [[ "${default_bind}" == 127.0.0.1:* ]]; then
             log_warning "Supabase API gateway is bound to ${default_bind}, not all interfaces (issue #108). To expose it, set API_GW_HTTP_PORT in .env (e.g. API_GW_HTTP_PORT=8000)."
         else
             log_info "Carried the existing gateway binding ${default_bind} into API_GW_HTTP_PORT; the Supabase API gateway stays reachable there."
@@ -1251,19 +1260,19 @@ harden_supabase_gateway_bind() {
     _retire_legacy_kong_key "KONG_HTTPS_PORT" "8443" "127.0.0.1:8443"
 
     # Force-sync into the file Compose actually reads for the Supabase project
-    if [ -f "$sb_env" ]; then
-        if [ "$(read_env_var "API_GW_HTTP_PORT" "$sb_env")" != "$bind" ]; then
+    if [[ -f "${sb_env}" ]]; then
+        if [[ "$(read_env_var "API_GW_HTTP_PORT" "${sb_env}" || true)" != "${bind}" ]]; then
             # Only claim the sync happened if it actually did - this asserts a
             # security-relevant fact about where the gateway listens.
-            if write_env_var "API_GW_HTTP_PORT" "$bind" "$sb_env"; then
+            if write_env_var "API_GW_HTTP_PORT" "${bind}" "${sb_env}"; then
                 log_info "Synced API_GW_HTTP_PORT=${bind} to supabase/docker/.env"
             else
-                log_error "Could not write API_GW_HTTP_PORT to $sb_env (permission denied?). The Supabase API gateway will keep its previous binding. Fix ownership of that file and re-run 'make restart'."
+                log_error "Could not write API_GW_HTTP_PORT to ${sb_env} (permission denied?). The Supabase API gateway will keep its previous binding. Fix ownership of that file and re-run 'make restart'."
                 return 0
             fi
         fi
-        _retire_legacy_kong_key "KONG_HTTP_PORT" "8000" "127.0.0.1:8000" "$sb_env"
-        _retire_legacy_kong_key "KONG_HTTPS_PORT" "8443" "127.0.0.1:8443" "$sb_env"
+        _retire_legacy_kong_key "KONG_HTTP_PORT" "8000" "127.0.0.1:8000" "${sb_env}"
+        _retire_legacy_kong_key "KONG_HTTPS_PORT" "8443" "127.0.0.1:8443" "${sb_env}"
     fi
 }
 
@@ -1277,33 +1286,33 @@ harden_supabase_gateway_bind() {
 # Returns: username of the real user, or "root" if cannot determine
 get_real_user() {
     # Try SUDO_USER first (set by sudo)
-    if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != "root" ]]; then
-        echo "$SUDO_USER"
+    if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]; then
+        echo "${SUDO_USER}"
         return 0
     fi
 
     # Try logname (gets login name)
     local logname_user
     logname_user=$(logname 2>/dev/null) || true
-    if [[ -n "$logname_user" && "$logname_user" != "root" ]]; then
-        echo "$logname_user"
+    if [[ -n "${logname_user}" && "${logname_user}" != "root" ]]; then
+        echo "${logname_user}"
         return 0
     fi
 
     # Try who am i (gets TTY user)
     local who_user
     who_user=$(who am i 2>/dev/null | awk '{print $1}') || true
-    if [[ -n "$who_user" && "$who_user" != "root" ]]; then
-        echo "$who_user"
+    if [[ -n "${who_user}" && "${who_user}" != "root" ]]; then
+        echo "${who_user}"
         return 0
     fi
 
     # Check if we're in a user's home directory
-    local current_dir="$PWD"
-    if [[ "$current_dir" =~ ^/home/([^/]+) ]]; then
+    local current_dir="${PWD}"
+    if [[ "${current_dir}" =~ ^/home/([^/]+) ]]; then
         local home_user="${BASH_REMATCH[1]}"
-        if id "$home_user" &>/dev/null; then
-            echo "$home_user"
+        if id "${home_user}" &>/dev/null; then
+            echo "${home_user}"
             return 0
         fi
     fi
@@ -1317,7 +1326,7 @@ get_real_user() {
 get_real_user_home() {
     local real_user
     real_user=$(get_real_user)
-    eval echo "~$real_user"
+    eval echo "~${real_user}"
 }
 
 #=============================================================================
@@ -1337,14 +1346,14 @@ backup_preserved_dirs() {
 
     # Check if any directories need backup
     for dir in "${PRESERVE_DIRS[@]}"; do
-        if [ -d "$PROJECT_ROOT/$dir" ] && [ -n "$(ls -A "$PROJECT_ROOT/$dir" 2>/dev/null)" ]; then
+        if [[ -d "${PROJECT_ROOT}/${dir}" ]] && [[ -n "$(ls -A "${PROJECT_ROOT}/${dir}" 2>/dev/null || true)" ]]; then
             has_content=1
             break
         fi
     done
 
     # No content to backup
-    if [ $has_content -eq 0 ]; then
+    if [[ "${has_content}" -eq 0 ]]; then
         echo ""
         return 0
     fi
@@ -1354,28 +1363,28 @@ backup_preserved_dirs() {
         echo "[ERROR] Failed to create backup directory" >&2
         return 1
     }
-    chmod 700 "$backup_base"
+    chmod 700 "${backup_base}"
 
     # Backup each directory
     for dir in "${PRESERVE_DIRS[@]}"; do
         # Validate directory name (no path traversal)
-        if [[ "$dir" =~ \.\.|^/ ]]; then
-            echo "[ERROR] Invalid directory name in PRESERVE_DIRS: $dir" >&2
-            rm -rf "$backup_base"
+        if [[ "${dir}" =~ \.\.|^/ ]]; then
+            echo "[ERROR] Invalid directory name in PRESERVE_DIRS: ${dir}" >&2
+            rm -rf "${backup_base}"
             return 1
         fi
 
-        if [ -d "$PROJECT_ROOT/$dir" ] && [ -n "$(ls -A "$PROJECT_ROOT/$dir" 2>/dev/null)" ]; then
-            echo "[INFO] Backing up $dir/ before git reset..." >&2
-            if ! cp -rp "$PROJECT_ROOT/$dir" "$backup_base/$dir"; then
-                echo "[ERROR] Failed to backup $dir/. Aborting to prevent data loss." >&2
-                rm -rf "$backup_base"
+        if [[ -d "${PROJECT_ROOT}/${dir}" ]] && [[ -n "$(ls -A "${PROJECT_ROOT}/${dir}" 2>/dev/null || true)" ]]; then
+            echo "[INFO] Backing up ${dir}/ before git reset..." >&2
+            if ! cp -Rp "${PROJECT_ROOT}/${dir}" "${backup_base}/${dir}"; then
+                echo "[ERROR] Failed to backup ${dir}/. Aborting to prevent data loss." >&2
+                rm -rf "${backup_base}"
                 return 1
             fi
         fi
     done
 
-    echo "$backup_base"
+    echo "${backup_base}"
     return 0
 }
 
@@ -1386,53 +1395,53 @@ restore_preserved_dirs() {
     local backup_base="$1"
 
     # Nothing to restore
-    if [ -z "$backup_base" ]; then
+    if [[ -z "${backup_base}" ]]; then
         return 0
     fi
 
-    if [ ! -d "$backup_base" ]; then
-        log_warning "Backup directory not found: $backup_base"
+    if [[ ! -d "${backup_base}" ]]; then
+        log_warning "Backup directory not found: ${backup_base}"
         return 0
     fi
 
     # Safety checks for PROJECT_ROOT
-    if [ -z "$PROJECT_ROOT" ]; then
+    if [[ -z "${PROJECT_ROOT}" ]]; then
         log_error "PROJECT_ROOT is not set. Refusing to restore."
         return 1
     fi
 
-    if [ "$PROJECT_ROOT" = "/" ] || [ "$PROJECT_ROOT" = "/root" ] || [ "$PROJECT_ROOT" = "/home" ]; then
-        log_error "PROJECT_ROOT is set to a dangerous path: $PROJECT_ROOT"
+    if [[ "${PROJECT_ROOT}" == "/" ]] || [[ "${PROJECT_ROOT}" == "/root" ]] || [[ "${PROJECT_ROOT}" == "/home" ]]; then
+        log_error "PROJECT_ROOT is set to a dangerous path: ${PROJECT_ROOT}"
         return 1
     fi
 
     for dir in "${PRESERVE_DIRS[@]}"; do
         # Validate directory name
-        if [[ "$dir" =~ \.\.|^/ ]] || [ -z "$dir" ]; then
-            log_error "Invalid directory name: $dir"
+        if [[ "${dir}" =~ \.\.|^/ ]] || [[ -z "${dir}" ]]; then
+            log_error "Invalid directory name: ${dir}"
             continue
         fi
 
-        if [ -d "$backup_base/$dir" ]; then
-            log_info "Restoring $dir/ after git reset..."
+        if [[ -d "${backup_base}/${dir}" ]]; then
+            log_info "Restoring ${dir}/ after git reset..."
 
             # Remove the git-restored version
-            if [ -d "$PROJECT_ROOT/$dir" ]; then
-                if ! rm -rf "$PROJECT_ROOT/$dir"; then
-                    log_error "Failed to remove $PROJECT_ROOT/$dir"
+            if [[ -d "${PROJECT_ROOT}/${dir}" ]]; then
+                if ! rm -rf "${PROJECT_ROOT:?}/${dir:?}"; then
+                    log_error "Failed to remove ${PROJECT_ROOT}/${dir}"
                     return 1
                 fi
             fi
 
             # Restore from backup
-            if ! mv "$backup_base/$dir" "$PROJECT_ROOT/$dir"; then
-                log_error "Failed to restore $dir/ from backup"
+            if ! mv "${backup_base}/${dir}" "${PROJECT_ROOT}/${dir}"; then
+                log_error "Failed to restore ${dir}/ from backup"
                 return 1
             fi
         fi
     done
 
     # Cleanup backup directory
-    rm -rf "$backup_base"
+    rm -rf "${backup_base}"
     return 0
 }

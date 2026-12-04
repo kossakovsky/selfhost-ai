@@ -20,6 +20,8 @@
 # Usage: bash scripts/03_generate_secrets.sh
 # =============================================================================
 
+# shellcheck disable=SC2310,SC2311 # predicates, whiptail prompts and secret generators return their result as status or output and handle errors themselves (file-wide)
+
 set -e
 
 # Source the utilities file and initialize paths
@@ -27,13 +29,14 @@ source "$(dirname "$0")/utils.sh"
 init_paths
 
 # Source telemetry functions
-source "$SCRIPT_DIR/telemetry.sh"
+source "${SCRIPT_DIR}/telemetry.sh"
 
 # Setup cleanup for temporary files
 TEMP_FILES=()
+# shellcheck disable=SC2329 # invoked via trap
 cleanup_temp_files() {
     for f in "${TEMP_FILES[@]}"; do
-        rm -f "$f" 2>/dev/null
+        rm -f "${f}" 2>/dev/null
     done
 }
 trap cleanup_temp_files EXIT
@@ -42,8 +45,8 @@ trap cleanup_temp_files EXIT
 require_command "openssl" "Please ensure openssl is installed and available in your PATH."
 
 # --- Configuration ---
-TEMPLATE_FILE="$PROJECT_ROOT/.env.example"
-OUTPUT_FILE="$PROJECT_ROOT/.env"
+TEMPLATE_FILE="${PROJECT_ROOT}/.env.example"
+OUTPUT_FILE="${PROJECT_ROOT}/.env"
 
 # Services behind Caddy basic auth: <NAME>_PASSWORD is hashed into <NAME>_PASSWORD_HASH
 SERVICES_NEEDING_HASH=("PROMETHEUS" "SEARXNG" "COMFYUI" "PADDLEOCR" "RAGAPP" "LT" "DOCLING" "TEMPORAL_UI" "WELCOME" "INVOKEAI" "OPENCLAW")
@@ -152,44 +155,44 @@ log_info "Initializing environment configuration..."
 declare -A existing_env_vars
 declare -A generated_values
 
-if [ -f "$OUTPUT_FILE" ]; then
-    log_info "Found existing $OUTPUT_FILE. Reading its values to use as defaults and preserve current settings."
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        if [[ -n "$line" && ! "$line" =~ ^\s*# && "$line" == *"="* ]]; then
+if [[ -f "${OUTPUT_FILE}" ]]; then
+    log_info "Found existing ${OUTPUT_FILE}. Reading its values to use as defaults and preserve current settings."
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        if [[ -n "${line}" && ! "${line}" =~ ^\s*# && "${line}" == *"="* ]]; then
             # load_env sources .env, so "export FOO=bar" lines are valid - keep them
             line="${line#export }"
-            varName=$(echo "$line" | cut -d'=' -f1 | xargs)
-            varValue=$(echo "$line" | cut -d'=' -f2-)
+            varName=$(echo "${line}" | { cut -d'=' -f1 || true; } | xargs)
+            varValue=$(echo "${line}" | cut -d'=' -f2-)
             # Repeatedly unquote "value" or 'value' to get the bare value
-            _tempVal="$varValue"
+            _tempVal="${varValue}"
             while true; do
-                if [[ "$_tempVal" =~ ^\"(.*)\"$ ]]; then # Check double quotes
+                if [[ "${_tempVal}" =~ ^\"(.*)\"$ ]]; then # Check double quotes
                     _tempVal="${BASH_REMATCH[1]}"
                     continue
                 fi
-                if [[ "$_tempVal" =~ ^\'(.*)\'$ ]]; then # Check single quotes
+                if [[ "${_tempVal}" =~ ^\'(.*)\'$ ]]; then # Check single quotes
                     _tempVal="${BASH_REMATCH[1]}"
                     continue
                 fi
                 break # No more surrounding quotes of these types
             done
-            varValue="$_tempVal"
-            existing_env_vars["$varName"]="$varValue"
+            varValue="${_tempVal}"
+            existing_env_vars["${varName}"]="${varValue}"
         fi
-    done < "$OUTPUT_FILE"
+    done < "${OUTPUT_FILE}"
 fi
 
 remove_legacy_caddy_apt_source
 # Removed-but-not-purged packages stay known to dpkg; only a real install matters
-if [[ "$(dpkg-query -W -f='${Status}' caddy 2>/dev/null)" == "install ok installed" ]]; then
+if [[ "$(dpkg-query -W -f='${Status}' caddy 2>/dev/null || true)" == "install ok installed" ]]; then
     log_warning "A 'caddy' package is installed on the host; its caddy.service can hold port 80 and stop the stack's Caddy container. If an older installer left it behind, remove it with: apt purge caddy"
 fi
 
 # Hashing runs in Docker: fail on a missing Docker or image before any prompt
 for service in "${SERVICES_NEEDING_HASH[@]}"; do
     if [[ -z "${existing_env_vars[${service}_PASSWORD_HASH]}" ]]; then
-        if ! docker image inspect "$CADDY_HASH_IMAGE" >/dev/null 2>&1 && ! docker pull "$CADDY_HASH_IMAGE"; then
-            log_error "Cannot get $CADDY_HASH_IMAGE, which hashes the basic-auth passwords. Check that Docker runs (docker info) and Docker Hub is reachable, then re-run."
+        if ! docker image inspect "${CADDY_HASH_IMAGE}" >/dev/null 2>&1 && ! docker pull "${CADDY_HASH_IMAGE}"; then
+            log_error "Cannot get ${CADDY_HASH_IMAGE}, which hashes the basic-auth passwords. Check that Docker runs (docker info) and Docker Hub is reachable, then re-run."
             exit 1
         fi
         break
@@ -204,31 +207,31 @@ DOMAIN="" # Initialize DOMAIN variable
 
 # Try to get domain from existing .env file first
 # Check if USER_DOMAIN_NAME is set in existing_env_vars and is not empty
-if [[ ${existing_env_vars[USER_DOMAIN_NAME]+_} && -n "${existing_env_vars[USER_DOMAIN_NAME]}" ]]; then
+if [[ -n ${existing_env_vars[USER_DOMAIN_NAME]+_} && -n "${existing_env_vars[USER_DOMAIN_NAME]}" ]]; then
     DOMAIN="${existing_env_vars[USER_DOMAIN_NAME]}"
     # Ensure this value is carried over to generated_values for writing and template processing
     # If it came from existing_env_vars, it might already be there, but this ensures it.
-    generated_values["USER_DOMAIN_NAME"]="$DOMAIN"
+    generated_values["USER_DOMAIN_NAME"]="${DOMAIN}"
 else
     while true; do
         DOMAIN_INPUT=$(wt_input "Primary Domain" "Enter the primary domain name for your services (e.g., example.com)." "") || true
 
-        DOMAIN_TO_USE="$DOMAIN_INPUT" # Direct assignment, no default fallback
+        DOMAIN_TO_USE="${DOMAIN_INPUT}" # Direct assignment, no default fallback
 
         # Validate domain input
-        if [[ -z "$DOMAIN_TO_USE" ]]; then
+        if [[ -z "${DOMAIN_TO_USE}" ]]; then
             wt_msg "Validation" "Domain name cannot be empty."
             continue
         fi
 
         # Basic check for likely invalid domain characters (very permissive)
-        if [[ "$DOMAIN_TO_USE" =~ [^a-zA-Z0-9.-] ]]; then
-            wt_msg "Validation" "Warning: Domain contains potentially invalid characters: '$DOMAIN_TO_USE'"
+        if [[ "${DOMAIN_TO_USE}" =~ [^a-zA-Z0-9.-] ]]; then
+            wt_msg "Validation" "Warning: Domain contains potentially invalid characters: '${DOMAIN_TO_USE}'"
         fi
-        if wt_yesno "Confirm Domain" "Use '$DOMAIN_TO_USE' as the primary domain?" "yes"; then
-            DOMAIN="$DOMAIN_TO_USE" # Set the final DOMAIN variable
-            generated_values["USER_DOMAIN_NAME"]="$DOMAIN" # Using USER_DOMAIN_NAME
-            log_info "Domain set to '$DOMAIN'. It will be saved in .env."
+        if wt_yesno "Confirm Domain" "Use '${DOMAIN_TO_USE}' as the primary domain?" "yes"; then
+            DOMAIN="${DOMAIN_TO_USE}" # Set the final DOMAIN variable
+            generated_values["USER_DOMAIN_NAME"]="${DOMAIN}" # Using USER_DOMAIN_NAME
+            log_info "Domain set to '${DOMAIN}'. It will be saved in .env."
             break # Confirmed, exit loop
         fi
     done
@@ -247,16 +250,16 @@ else
         USER_EMAIL=$(wt_input "Email" "Enter your email address." "") || true
 
         # Validate email input
-        if [[ -z "$USER_EMAIL" ]]; then
+        if [[ -z "${USER_EMAIL}" ]]; then
             wt_msg "Validation" "Email cannot be empty."
             continue
         fi
 
         # Basic email format validation
-        if [[ ! "$USER_EMAIL" =~ ^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$ ]]; then
-            wt_msg "Validation" "Warning: Email format appears to be invalid: '$USER_EMAIL'"
+        if [[ ! "${USER_EMAIL}" =~ ^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$ ]]; then
+            wt_msg "Validation" "Warning: Email format appears to be invalid: '${USER_EMAIL}'"
         fi
-        if wt_yesno "Confirm Email" "Use '$USER_EMAIL' as your email?" "yes"; then
+        if wt_yesno "Confirm Email" "Use '${USER_EMAIL}' as your email?" "yes"; then
             break # Confirmed, exit loop
         fi
     done
@@ -283,22 +286,22 @@ _update_or_add_env_var() {
     # Ensure temp file is cleaned up if this function exits unexpectedly (though trap in main script should also cover)
     # trap 'rm -f "$tmp_env_file"' EXIT
 
-    if [[ -f "$OUTPUT_FILE" ]]; then
-        grep -v -E "^${var_name}=" "$OUTPUT_FILE" > "$tmp_env_file" || true # Allow grep to not find anything
+    if [[ -f "${OUTPUT_FILE}" ]]; then
+        grep -v -E "^${var_name}=" "${OUTPUT_FILE}" > "${tmp_env_file}" || true # Allow grep to not find anything
     else
-        touch "$tmp_env_file" # Create empty temp if output file doesn't exist yet
+        touch "${tmp_env_file}" # Create empty temp if output file doesn't exist yet
     fi
 
-    if [[ -n "$var_value" ]]; then
+    if [[ -n "${var_value}" ]]; then
         # Use single quotes for values containing $ (like bcrypt hashes) to prevent variable expansion
         # Use double quotes for everything else
-        if [[ "$var_value" == *'$'* ]]; then
-            echo "${var_name}='$var_value'" >> "$tmp_env_file"
+        if [[ "${var_value}" == *'$'* ]]; then
+            echo "${var_name}='${var_value}'" >> "${tmp_env_file}"
         else
-            echo "${var_name}=\"$var_value\"" >> "$tmp_env_file"
+            echo "${var_name}=\"${var_value}\"" >> "${tmp_env_file}"
         fi
     fi
-    mv "$tmp_env_file" "$OUTPUT_FILE"
+    mv "${tmp_env_file}" "${OUTPUT_FILE}"
     # trap - EXIT # Remove specific trap for this temp file if desired, or let main script's trap handle it.
 }
 
@@ -306,22 +309,22 @@ _update_or_add_env_var() {
 
 # --- Main Logic ---
 
-if [ ! -f "$TEMPLATE_FILE" ]; then
-    log_error "Template file not found at $TEMPLATE_FILE"
+if [[ ! -f "${TEMPLATE_FILE}" ]]; then
+    log_error "Template file not found at ${TEMPLATE_FILE}"
     exit 1
 fi
 
 # Pre-populate generated_values with non-empty values from existing_env_vars
 for key_from_existing in "${!existing_env_vars[@]}"; do
-    if [[ -n "${existing_env_vars[$key_from_existing]}" ]]; then
-        generated_values["$key_from_existing"]="${existing_env_vars[$key_from_existing]}"
+    if [[ -n "${existing_env_vars[${key_from_existing}]}" ]]; then
+        generated_values["${key_from_existing}"]="${existing_env_vars[${key_from_existing}]}"
     fi
 done
 
 # Store user input values (potentially overwriting if user was re-prompted and gave new input)
 # Assign user email to all EMAIL_VARS
 for var in "${EMAIL_VARS[@]}"; do
-    generated_values["$var"]="$USER_EMAIL"
+    generated_values["${var}"]="${USER_EMAIL}"
 done
 
 # Database names for backward compatibility
@@ -330,18 +333,19 @@ done
 DB_MIGRATION_VARS=("POSTIZ_DB_NAME" "WAHA_DB_NAME" "LIGHTRAG_DB_NAME")
 
 for var in "${DB_MIGRATION_VARS[@]}"; do
-    if [[ -z "${existing_env_vars[$var]}" ]]; then
+    if [[ -z "${existing_env_vars[${var}]}" ]]; then
         # Variable not in existing .env
         if [[ ${#existing_env_vars[@]} -gt 0 ]]; then
             # This is an upgrade - .env exists but var is missing
             # Use 'postgres' for backward compatibility
-            generated_values["$var"]="postgres"
+            generated_values["${var}"]="postgres"
         else
             # New installation - use service name
-            case "$var" in
-                "POSTIZ_DB_NAME")  generated_values["$var"]="postiz" ;;
-                "WAHA_DB_NAME")    generated_values["$var"]="waha" ;;
-                "LIGHTRAG_DB_NAME") generated_values["$var"]="lightrag" ;;
+            case "${var}" in
+                "POSTIZ_DB_NAME")  generated_values["${var}"]="postiz" ;;
+                "WAHA_DB_NAME")    generated_values["${var}"]="waha" ;;
+                "LIGHTRAG_DB_NAME") generated_values["${var}"]="lightrag" ;;
+                *) ;;
             esac
         fi
     fi
@@ -372,22 +376,22 @@ if [[ -z "${existing_env_vars[WEBUI_SECRET_KEY]}" && ${#existing_env_vars[@]} -g
         exit 1
     fi
     if docker container inspect open-webui >/dev/null 2>&1; then
-        webui_key=$(docker container inspect open-webui --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^WEBUI_SECRET_KEY=//p')
-        if [[ -z "$webui_key" ]]; then
+        webui_key=$(docker container inspect open-webui --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^WEBUI_SECRET_KEY=//p' || true)
+        if [[ -z "${webui_key}" ]]; then
             webui_key_file=$(mktemp)
-            TEMP_FILES+=("$webui_key_file")
-            if ! docker cp open-webui:/app/backend/.webui_secret_key "$webui_key_file" >/dev/null; then
-                log_error "Could not read the Open WebUI secret key from the open-webui container. $WEBUI_KEY_LOST_HINT"
+            TEMP_FILES+=("${webui_key_file}")
+            if ! docker cp open-webui:/app/backend/.webui_secret_key "${webui_key_file}" >/dev/null; then
+                log_error "Could not read the Open WebUI secret key from the open-webui container. ${WEBUI_KEY_LOST_HINT}"
                 exit 1
             fi
-            webui_key=$(< "$webui_key_file")
-            rm -f "$webui_key_file"
+            webui_key=$(< "${webui_key_file}")
+            rm -f "${webui_key_file}"
         fi
-        if ! [[ "$webui_key" =~ ^[A-Za-z0-9+/=_-]+$ ]]; then
-            log_error "The open-webui container's secret key has an unexpected format and cannot be written to .env as is. $WEBUI_KEY_LOST_HINT"
+        if ! [[ "${webui_key}" =~ ^[A-Za-z0-9+/=_-]+$ ]]; then
+            log_error "The open-webui container's secret key has an unexpected format and cannot be written to .env as is. ${WEBUI_KEY_LOST_HINT}"
             exit 1
         fi
-        generated_values["WEBUI_SECRET_KEY"]="$webui_key"
+        generated_values["WEBUI_SECRET_KEY"]="${webui_key}"
         log_info "Copied the Open WebUI secret key from the open-webui container into .env (WEBUI_SECRET_KEY)."
     elif [[ ",${existing_env_vars[COMPOSE_PROFILES]// /}," == *",open-webui,"* ]]; then
         log_warning "open-webui is enabled but its container no longer exists, so its secret key is gone. A new WEBUI_SECRET_KEY is generated: users sign in again, and with MFA enrolled the stored MFA secrets must be cleared (see the 1.18.0 entry in CHANGELOG.md)."
@@ -403,51 +407,51 @@ unset 'existing_env_vars[IMGPROXY_ENABLE_WEBP_DETECTION]'
 
 # Create a temporary file for processing
 TMP_ENV_FILE=$(mktemp)
-TEMP_FILES+=("$TMP_ENV_FILE")
+TEMP_FILES+=("${TMP_ENV_FILE}")
 
 # Track whether our custom variables were found in the template
 declare -A found_vars
 for var in "${USER_INPUT_VARS[@]}"; do
-    found_vars["$var"]=0
+    found_vars["${var}"]=0
 done
 
 # Read template, substitute domain, generate initial values
-while IFS= read -r line || [[ -n "$line" ]]; do
+while IFS= read -r line || [[ -n "${line}" ]]; do
     # Substitute domain placeholder
-    processed_line=$(echo "$line" | sed "s/$DOMAIN_PLACEHOLDER/$DOMAIN/g")
+    processed_line=${line//"${DOMAIN_PLACEHOLDER}"/"${DOMAIN}"}
 
     # Check if it's a variable assignment line (non-empty, not comment, contains '=')
-    if [[ -n "$processed_line" && ! "$processed_line" =~ ^\s*# && "$processed_line" == *"="* ]]; then
-        varName=$(echo "$processed_line" | cut -d'=' -f1 | xargs) # Trim whitespace
-        currentValue=$(echo "$processed_line" | cut -d'=' -f2-)
+    if [[ -n "${processed_line}" && ! "${processed_line}" =~ ^\s*# && "${processed_line}" == *"="* ]]; then
+        varName=$(echo "${processed_line}" | { cut -d'=' -f1 || true; } | xargs) # Trim whitespace
+        currentValue=$(echo "${processed_line}" | cut -d'=' -f2-)
 
         # If already have a non-empty value from existing .env or prior generation/user input, use it
-        if [[ -n "${generated_values[$varName]}" ]]; then
-            processed_line="${varName}=\"${generated_values[$varName]}\""
+        if [[ -n "${generated_values[${varName}]}" ]]; then
+            processed_line="${varName}=\"${generated_values[${varName}]}\""
         # Check if this is one of our user-input derived variables that might not have a value yet
         # (e.g. OPENAI_API_KEY if user left it blank). These are handled by `found_vars` later if needed.
         # Or, if variable needs generation AND is not already populated (or is empty) in generated_values
-        elif [[ ${VARS_TO_GENERATE[$varName]+_} && -z "${generated_values[$varName]}" ]]; then
-            IFS=':' read -r type length <<< "${VARS_TO_GENERATE[$varName]}"
+        elif [[ -n ${VARS_TO_GENERATE[${varName}]+_} && -z "${generated_values[${varName}]}" ]]; then
+            IFS=':' read -r type length <<< "${VARS_TO_GENERATE[${varName}]}"
             newValue=""
-            case "$type" in
-                password|alphanum) newValue=$(gen_password "$length") ;;
-                secret|base64) newValue=$(gen_base64 "$length") ;;
-                hex) newValue=$(gen_hex "$length") ;;
-                langfuse_pk) newValue="pk-lf-$(gen_hex "$length")" ;;
-                langfuse_sk) newValue="sk-lf-$(gen_hex "$length")" ;;
-                fixed) newValue="$length" ;; # Handle fixed type
-                *) log_warning "Unknown generation type '$type' for $varName" ;;
+            case "${type}" in
+                password|alphanum) newValue=$(gen_password "${length}") ;;
+                secret|base64) newValue=$(gen_base64 "${length}") ;;
+                hex) newValue=$(gen_hex "${length}") ;;
+                langfuse_pk) newValue="pk-lf-$(gen_hex "${length}")" ;;
+                langfuse_sk) newValue="sk-lf-$(gen_hex "${length}")" ;;
+                fixed) newValue="${length}" ;; # Handle fixed type
+                *) log_warning "Unknown generation type '${type}' for ${varName}" ;;
             esac
 
-            if [[ -n "$newValue" ]]; then
+            if [[ -n "${newValue}" ]]; then
                 processed_line="${varName}=\"${newValue}\"" # Quote generated values
-                generated_values["$varName"]="$newValue"    # Store newly generated
+                generated_values["${varName}"]="${newValue}"    # Store newly generated
             else
                 # Keep original line structure but ensure value is empty if generation failed
                 # but it was in VARS_TO_GENERATE
                 processed_line="${varName}=\""
-                generated_values["$varName"]="" # Explicitly mark as empty in generated_values
+                generated_values["${varName}"]="" # Explicitly mark as empty in generated_values
             fi
         # For variables from the template that are not in VARS_TO_GENERATE and not already in generated_values
         # store their template value if it's a direct assignment (not a ${...} substitution)
@@ -457,37 +461,37 @@ while IFS= read -r line || [[ -n "$line" ]]; do
             # Check if it is one of the user input vars - these are handled by found_vars later if not in template.
             is_user_input_var=0 # Reset for each line
             for uivar in "${USER_INPUT_VARS[@]}"; do
-                if [[ "$varName" == "$uivar" ]]; then
+                if [[ "${varName}" == "${uivar}" ]]; then
                     is_user_input_var=1
                     # Mark as found if it's in template, value taken from generated_values if already set or blank
-                    found_vars["$varName"]=1 
-                    if [[ ${generated_values[$varName]+_} ]]; then # if it was set (even to empty by user)
-                        processed_line="${varName}=\"${generated_values[$varName]}\""
+                    found_vars["${varName}"]=1 
+                    if [[ -n ${generated_values[${varName}]+_} ]]; then # if it was set (even to empty by user)
+                        processed_line="${varName}=\"${generated_values[${varName}]}\""
                     else # Not set in generated_values, keep template's default if any, or make it empty
-                        if [[ "$currentValue" =~ ^\$\{.*\} || -z "$currentValue" ]]; then # if template is ${VAR} or empty
+                        if [[ "${currentValue}" =~ ^\$\{.*\} || -z "${currentValue}" ]]; then # if template is ${VAR} or empty
                             processed_line="${varName}=\"\""
                         else # template has a default simple value
-                            processed_line="${varName}=\"$currentValue\"" # Use template's default, and quote it
+                            processed_line="${varName}=\"${currentValue}\"" # Use template's default, and quote it
                         fi
                     fi
                     break
                 fi
             done
 
-            if [[ $is_user_input_var -eq 0 ]]; then # Not a user input var, not in VARS_TO_GENERATE, not in existing
-                trimmed_value=$(echo "$currentValue" | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'//")
-                if [[ -n "$varName" && -n "$trimmed_value" && "$trimmed_value" != "\${INSTANCE_DOMAIN}" && "$trimmed_value" != "\${SUBDOMAIN_WILDCARD_CERT}" && ! "$trimmed_value" =~ ^\\$\\{ ]]; then # Check for other placeholders
+            if [[ ${is_user_input_var} -eq 0 ]]; then # Not a user input var, not in VARS_TO_GENERATE, not in existing
+                trimmed_value=$(echo "${currentValue}" | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'//")
+                if [[ -n "${varName}" && -n "${trimmed_value}" && "${trimmed_value}" != "\${INSTANCE_DOMAIN}" && "${trimmed_value}" != "\${SUBDOMAIN_WILDCARD_CERT}" && ! "${trimmed_value}" =~ ^\\$\\{ ]]; then # Check for other placeholders
                     # Only store if not already in generated_values and not a placeholder reference
-                    if [[ -z "${generated_values[$varName]}" ]]; then
-                        generated_values["$varName"]="$trimmed_value"
+                    if [[ -z "${generated_values[${varName}]}" ]]; then
+                        generated_values["${varName}"]="${trimmed_value}"
                     fi
                 fi
                 # processed_line remains as is (from template, after domain sub) for these cases
             fi
         fi
     fi
-    echo "$processed_line" >> "$TMP_ENV_FILE"
-done < "$TEMPLATE_FILE"
+    echo "${processed_line}" >> "${TMP_ENV_FILE}"
+done < "${TEMPLATE_FILE}"
 
 # Generate placeholder Supabase keys (always generate these)
 
@@ -495,53 +499,57 @@ done < "$TEMPLATE_FILE"
 create_jwt() {
     local role=$1
     local jwt_secret=$2
-    local now=$(date +%s)
+    local now
+    now=$(date +%s)
     local exp=$((now + 315360000)) # 10 years from now (seconds)
     
     # Create header (alg=HS256, typ=JWT)
     local header='{"alg":"HS256","typ":"JWT"}'
     # Create payload with role, issued at time, and expiry
-    local payload="{\"role\":\"$role\",\"iss\":\"supabase\",\"iat\":$now,\"exp\":$exp}"
+    local payload="{\"role\":\"${role}\",\"iss\":\"supabase\",\"iat\":${now},\"exp\":${exp}}"
     
     # Base64url encode header and payload
-    local b64_header=$(echo -n "$header" | base64 -w 0 | tr '/+' '_-' | tr -d '=')
-    local b64_payload=$(echo -n "$payload" | base64 -w 0 | tr '/+' '_-' | tr -d '=')
+    local b64_header
+    b64_header=$(echo -n "${header}" | base64 -w 0 | tr '/+' '_-' | tr -d '=' || true)
+    local b64_payload
+    b64_payload=$(echo -n "${payload}" | base64 -w 0 | tr '/+' '_-' | tr -d '=' || true)
     
     # Create signature
-    local signature_input="$b64_header.$b64_payload"
-    local signature=$(echo -n "$signature_input" | openssl dgst -sha256 -hmac "$jwt_secret" -binary | base64 -w 0 | tr '/+' '_-' | tr -d '=')
+    local signature_input="${b64_header}.${b64_payload}"
+    local signature
+    signature=$(echo -n "${signature_input}" | openssl dgst -sha256 -hmac "${jwt_secret}" -binary | base64 -w 0 | tr '/+' '_-' | tr -d '=' || true)
     
     # Combine to form JWT
-    echo -n "$b64_header.$b64_payload.$signature" # Use echo -n to avoid trailing newline
+    echo -n "${b64_header}.${b64_payload}.${signature}" # Use echo -n to avoid trailing newline
 }
 
 # Get JWT secret from previously generated values
 JWT_SECRET_TO_USE="${generated_values["JWT_SECRET"]}"
 
-if [[ -z "$JWT_SECRET_TO_USE" ]]; then
+if [[ -z "${JWT_SECRET_TO_USE}" ]]; then
     # This should ideally have been generated by VARS_TO_GENERATE if it was missing
     # and JWT_SECRET is in VARS_TO_GENERATE. For safety, generate if truly empty.
     log_warning "JWT_SECRET was empty, attempting to generate it now."
     # Assuming JWT_SECRET definition is 'base64:64'
     JWT_SECRET_TO_USE=$(gen_base64 64)
-    generated_values["JWT_SECRET"]="$JWT_SECRET_TO_USE"
+    generated_values["JWT_SECRET"]="${JWT_SECRET_TO_USE}"
 fi
 
 # Generate the actual JWT tokens using the JWT_SECRET_TO_USE, if not already set
 if [[ -z "${generated_values[ANON_KEY]}" ]]; then
-    generated_values["ANON_KEY"]=$(create_jwt "anon" "$JWT_SECRET_TO_USE")
+    generated_values["ANON_KEY"]=$(create_jwt "anon" "${JWT_SECRET_TO_USE}")
 fi
 
 if [[ -z "${generated_values[SERVICE_ROLE_KEY]}" ]]; then
-    generated_values["SERVICE_ROLE_KEY"]=$(create_jwt "service_role" "$JWT_SECRET_TO_USE")
+    generated_values["SERVICE_ROLE_KEY"]=$(create_jwt "service_role" "${JWT_SECRET_TO_USE}")
 fi
 
 # Add any custom variables that weren't found in the template
 for var in "${USER_INPUT_VARS[@]}"; do
-    if [[ ${found_vars["$var"]} -eq 0 && ${generated_values[$var]+_} ]]; then
+    if [[ ${found_vars["${var}"]} -eq 0 && -n ${generated_values[${var}]+_} ]]; then
         # Before appending, check if it's already in TMP_ENV_FILE to avoid duplicates
-        if ! grep -q -E "^${var}=" "$TMP_ENV_FILE"; then
-            echo "${var}=\"${generated_values[$var]}\"" >> "$TMP_ENV_FILE" # Ensure quoting
+        if ! grep -q -E "^${var}=" "${TMP_ENV_FILE}"; then
+            echo "${var}=\"${generated_values[${var}]}\"" >> "${TMP_ENV_FILE}" # Ensure quoting
         fi
     fi
 done
@@ -552,15 +560,15 @@ done
 for service in "${SERVICES_NEEDING_HASH[@]}"; do
     hash_var="${service}_PASSWORD_HASH"
     plain_pass="${generated_values[${service}_PASSWORD]}"
-    if [[ -z "${generated_values[$hash_var]}" && -n "$plain_pass" ]]; then
-        new_hash=$(generate_bcrypt_hash "$plain_pass") || new_hash=""
-        if [[ -z "$new_hash" ]]; then
+    if [[ -z "${generated_values[${hash_var}]}" && -n "${plain_pass}" ]]; then
+        new_hash=$(generate_bcrypt_hash "${plain_pass}") || new_hash=""
+        if [[ -z "${new_hash}" ]]; then
             # An empty hash would either break Caddy config parsing (username
             # without hash) or silently lock the service behind a deny-all
-            log_error "Failed to generate bcrypt hash for ${service} with $CADDY_HASH_IMAGE (see the error above). .env was not changed; fix the cause and re-run."
+            log_error "Failed to generate bcrypt hash for ${service} with ${CADDY_HASH_IMAGE} (see the error above). .env was not changed; fix the cause and re-run."
             exit 1
         fi
-        generated_values["$hash_var"]="$new_hash"
+        generated_values["${hash_var}"]="${new_hash}"
     fi
 done
 
@@ -568,17 +576,17 @@ done
 # We'll process the substitutions line by line to avoid escaping issues
 
 # Copy the temporary file to the output
-cp "$TMP_ENV_FILE" "$OUTPUT_FILE"
+cp "${TMP_ENV_FILE}" "${OUTPUT_FILE}"
 
 log_info "Applying variable substitutions..."
 
 # Process each generated value
 for key in "${!generated_values[@]}"; do
-    value="${generated_values[$key]}"
+    value="${generated_values[${key}]}"
     
     # Create a temporary file for this value to avoid escaping issues
     value_file=$(mktemp)
-    echo -n "$value" > "$value_file"
+    echo -n "${value}" > "${value_file}"
     
     # Create a new temporary file for the output
     new_output=$(mktemp)
@@ -586,53 +594,53 @@ for key in "${!generated_values[@]}"; do
     # Process each line in the file
     while IFS= read -r line; do
         # Replace ${KEY} format
-        if [[ "$line" == *"\${$key}"* ]]; then
-            placeholder="\${$key}"
-            replacement=$(cat "$value_file")
-            line="${line//$placeholder/$replacement}"
+        if [[ "${line}" == *"\${${key}}"* ]]; then
+            placeholder="\${${key}}"
+            replacement=$(cat "${value_file}")
+            line="${line//${placeholder}/${replacement}}"
         fi
         
         # Replace $KEY format
-        if [[ "$line" == *"$"$key* ]]; then
-            placeholder="$"$key
-            replacement=$(cat "$value_file")
-            line="${line//$placeholder/$replacement}"
+        if [[ "${line}" == *"$"${key}* ]]; then
+            placeholder="$"${key}
+            replacement=$(cat "${value_file}")
+            line="${line//${placeholder}/${replacement}}"
         fi
         
         # Handle specific cases
-        if [[ "$key" == "ANON_KEY" && "$line" == "ANON_KEY="* ]]; then
-            line="ANON_KEY=\"$(cat "$value_file")\""
+        if [[ "${key}" == "ANON_KEY" && "${line}" == "ANON_KEY="* ]]; then
+            line="ANON_KEY=\"$(cat "${value_file}")\""
         fi
         
-        if [[ "$key" == "SERVICE_ROLE_KEY" && "$line" == "SERVICE_ROLE_KEY="* ]]; then
-            line="SERVICE_ROLE_KEY=\"$(cat "$value_file")\""
+        if [[ "${key}" == "SERVICE_ROLE_KEY" && "${line}" == "SERVICE_ROLE_KEY="* ]]; then
+            line="SERVICE_ROLE_KEY=\"$(cat "${value_file}")\""
         fi
         
-        if [[ "$key" == "ANON_KEY" && "$line" == "SUPABASE_ANON_KEY="* ]]; then
-            line="SUPABASE_ANON_KEY=\"$(cat "$value_file")\""
+        if [[ "${key}" == "ANON_KEY" && "${line}" == "SUPABASE_ANON_KEY="* ]]; then
+            line="SUPABASE_ANON_KEY=\"$(cat "${value_file}")\""
         fi
         
-        if [[ "$key" == "SERVICE_ROLE_KEY" && "$line" == "SUPABASE_SERVICE_ROLE_KEY="* ]]; then
-            line="SUPABASE_SERVICE_ROLE_KEY=\"$(cat "$value_file")\""
+        if [[ "${key}" == "SERVICE_ROLE_KEY" && "${line}" == "SUPABASE_SERVICE_ROLE_KEY="* ]]; then
+            line="SUPABASE_SERVICE_ROLE_KEY=\"$(cat "${value_file}")\""
         fi
         
-        if [[ "$key" == "JWT_SECRET" && "$line" == "SUPABASE_JWT_SECRET="* ]]; then
-            line="SUPABASE_JWT_SECRET=\"$(cat "$value_file")\""
+        if [[ "${key}" == "JWT_SECRET" && "${line}" == "SUPABASE_JWT_SECRET="* ]]; then
+            line="SUPABASE_JWT_SECRET=\"$(cat "${value_file}")\""
         fi
         
-        if [[ "$key" == "POSTGRES_PASSWORD" && "$line" == "SUPABASE_POSTGRES_PASSWORD="* ]]; then
-            line="SUPABASE_POSTGRES_PASSWORD=\"$(cat "$value_file")\""
+        if [[ "${key}" == "POSTGRES_PASSWORD" && "${line}" == "SUPABASE_POSTGRES_PASSWORD="* ]]; then
+            line="SUPABASE_POSTGRES_PASSWORD=\"$(cat "${value_file}")\""
         fi
         
         # Write the processed line to the new file
-        echo "$line" >> "$new_output"
-    done < "$OUTPUT_FILE"
+        echo "${line}" >> "${new_output}"
+    done < "${OUTPUT_FILE}"
     
     # Replace the output file with the new version
-    mv "$new_output" "$OUTPUT_FILE"
+    mv "${new_output}" "${OUTPUT_FILE}"
     
     # Clean up
-    rm -f "$value_file"
+    rm -f "${value_file}"
 done
 
 # --- Preserve variables not present in the template ---
@@ -651,41 +659,41 @@ preserved_header_written=0
 while IFS= read -r varName; do
     # Only preserve valid variable names, and say so - silently dropping a
     # variable is the exact bug this block exists to fix
-    if ! [[ "$varName" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
-        log_warning "Not preserving .env line with unsupported variable name: '$varName' (re-add it manually if needed)"
+    if ! [[ "${varName}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+        log_warning "Not preserving .env line with unsupported variable name: '${varName}' (re-add it manually if needed)"
         continue
     fi
-    if ! grep -q "^${varName}=" "$OUTPUT_FILE"; then
-        if [[ $preserved_header_written -eq 0 ]]; then
+    if ! grep -q "^${varName}=" "${OUTPUT_FILE}"; then
+        if [[ ${preserved_header_written} -eq 0 ]]; then
             {
                 echo ""
                 echo "# --- Preserved user variables (not in template) ---"
                 echo "# Note: the installer also re-appends its own managed variables below this line"
-            } >> "$OUTPUT_FILE"
+            } >> "${OUTPUT_FILE}"
             preserved_header_written=1
         fi
-        varValue="${existing_env_vars[$varName]}"
+        varValue="${existing_env_vars[${varName}]}"
         # Use single quotes for values containing $ (like bcrypt hashes) to
         # prevent variable expansion, same as _update_or_add_env_var
-        if [[ "$varValue" == *'$'* ]]; then
-            echo "${varName}='${varValue//\'/\'\\\'\'}'" >> "$OUTPUT_FILE"
+        if [[ "${varValue}" == *'$'* ]]; then
+            echo "${varName}='${varValue//\'/\'\\\'\'}'" >> "${OUTPUT_FILE}"
         else
-            echo "${varName}=\"${varValue//\"/\\\"}\"" >> "$OUTPUT_FILE"
+            echo "${varName}=\"${varValue//\"/\\\"}\"" >> "${OUTPUT_FILE}"
         fi
-        log_info "Preserved variable not present in template: $varName"
+        log_info "Preserved variable not present in template: ${varName}"
     fi
-done < <(printf '%s\n' "${!existing_env_vars[@]}" | sort)
+done < <(printf '%s\n' "${!existing_env_vars[@]}" | sort || true)
 
 # --- WAHA API KEY (sha512) --- ensure after .env write/substitutions ---
 # Generate plaintext API key if missing, then compute sha512:HEX and store in WAHA_API_KEY
 if [[ -z "${generated_values[WAHA_API_KEY_PLAIN]}" ]]; then
-    generated_values[WAHA_API_KEY_PLAIN]="$(gen_base64 48 | tr -d '\n' | tr '/+' 'AZ')"
+    generated_values[WAHA_API_KEY_PLAIN]="$(gen_base64 48 | tr -d '\n' | tr '/+' 'AZ' || true)"
 fi
 
 PLAINTEXT_KEY="${generated_values[WAHA_API_KEY_PLAIN]}"
-if [[ -n "$PLAINTEXT_KEY" ]]; then
-    SHA_HEX="$(printf "%s" "$PLAINTEXT_KEY" | openssl dgst -sha512 | awk '{print $2}')"
-    if [[ -n "$SHA_HEX" ]]; then
+if [[ -n "${PLAINTEXT_KEY}" ]]; then
+    SHA_HEX="$(printf "%s" "${PLAINTEXT_KEY}" | openssl dgst -sha512 | awk '{print $2}' || true)"
+    if [[ -n "${SHA_HEX}" ]]; then
         generated_values[WAHA_API_KEY]="sha512:${SHA_HEX}"
     fi
 fi
@@ -706,21 +714,21 @@ fi
 
 # Update GOST_NO_PROXY from template to ensure all internal services are included
 # This overwrites user's value to guarantee new services added in updates are included
-template_no_proxy=$(grep -E "^GOST_NO_PROXY=" "$TEMPLATE_FILE" 2>/dev/null | cut -d'=' -f2- | tr -d '"' || echo "")
-if [[ -n "$template_no_proxy" ]]; then
-    _update_or_add_env_var "GOST_NO_PROXY" "$template_no_proxy"
+template_no_proxy=$(grep -E "^GOST_NO_PROXY=" "${TEMPLATE_FILE}" 2>/dev/null | cut -d'=' -f2- | tr -d '"' || echo "")
+if [[ -n "${template_no_proxy}" ]]; then
+    _update_or_add_env_var "GOST_NO_PROXY" "${template_no_proxy}"
 fi
 
 for service in "${SERVICES_NEEDING_HASH[@]}"; do
     _update_or_add_env_var "${service}_PASSWORD_HASH" "${generated_values[${service}_PASSWORD_HASH]}"
 done
 
-log_success ".env file generated successfully in the project root ($OUTPUT_FILE)."
+log_success ".env file generated successfully in the project root (${OUTPUT_FILE})."
 
 # Save installation ID for telemetry correlation
-save_installation_id "$OUTPUT_FILE"
+save_installation_id "${OUTPUT_FILE}"
 
 # Cleanup any .bak files
-cleanup_bak_files "$PROJECT_ROOT"
+cleanup_bak_files "${PROJECT_ROOT}"
 
 exit 0

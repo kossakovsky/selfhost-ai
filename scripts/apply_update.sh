@@ -22,10 +22,10 @@ source "$(dirname "$0")/utils.sh"
 init_paths
 
 # Source git utilities
-source "$SCRIPT_DIR/git.sh"
+source "${SCRIPT_DIR}/git.sh"
 
 # Source telemetry functions
-source "$SCRIPT_DIR/telemetry.sh"
+source "${SCRIPT_DIR}/telemetry.sh"
 
 # Setup error telemetry trap for tracking failures
 setup_error_telemetry_trap
@@ -34,12 +34,12 @@ setup_error_telemetry_trap
 COMPOSE_CMD="docker compose"
 
 # Path to the 06_run_services.sh script
-RUN_SERVICES_SCRIPT="$SCRIPT_DIR/06_run_services.sh"
+RUN_SERVICES_SCRIPT="${SCRIPT_DIR}/06_run_services.sh"
 
 # Check if run services script exists
-require_file "$RUN_SERVICES_SCRIPT" "$RUN_SERVICES_SCRIPT not found."
+require_file "${RUN_SERVICES_SCRIPT}" "${RUN_SERVICES_SCRIPT} not found."
 
-cd "$PROJECT_ROOT"
+cd "${PROJECT_ROOT}"
 
 # Repoint remotes still targeting the pre-rename repository URL. Also
 # called here (not only in update.sh) so installations updating FROM an
@@ -53,7 +53,7 @@ send_telemetry "update_start"
 # --- Call 03_generate_secrets.sh in update mode ---
 set_telemetry_stage "update_env"
 log_info "Ensuring .env file is up-to-date with all variables..."
-bash "$SCRIPT_DIR/03_generate_secrets.sh" --update || {
+bash "${SCRIPT_DIR}/03_generate_secrets.sh" --update || {
     log_error "Failed to update .env configuration via 03_generate_secrets.sh. Update process cannot continue."
     exit 1
 }
@@ -63,7 +63,7 @@ log_success ".env file updated successfully."
 # --- Run Service Selection Wizard FIRST to get updated profiles ---
 set_telemetry_stage "update_wizard"
 log_info "Running Service Selection Wizard to update service choices..."
-bash "$SCRIPT_DIR/04_wizard.sh" || {
+bash "${SCRIPT_DIR}/04_wizard.sh" || {
     log_error "Service Selection Wizard failed. Update process cannot continue."
     exit 1
 }
@@ -73,7 +73,7 @@ log_success "Service selection updated."
 # --- Configure Services (prompts and .env updates) ---
 set_telemetry_stage "update_configure"
 log_info "Configuring services (.env updates for optional inputs)..."
-bash "$SCRIPT_DIR/05_configure_services.sh" || {
+bash "${SCRIPT_DIR}/05_configure_services.sh" || {
     log_error "Configure Services failed. Update process cannot continue."
     exit 1
 }
@@ -101,28 +101,29 @@ build_compose_files_array
 # needs the registry happens here first, with retries, and a failure stops the update while the stack runs.
 abort_before_restart() {
     # 03 rewrote .env as root; give it back so the non-sudo 'make pull' can read it
-    bash "$SCRIPT_DIR/08_fix_permissions.sh" || log_warning "Fixing file permissions reported an error (see above); if .env is not readable, use 'sudo make pull'."
+    bash "${SCRIPT_DIR}/08_fix_permissions.sh" || log_warning "Fixing file permissions reported an error (see above); if .env is not readable, use 'sudo make pull'."
     log_error "Update stopped before restarting the stack. $1"
     exit 1
 }
 
+# shellcheck disable=SC2310 # pull_images_with_retry checks every pull itself; its status and FAILED_PULLS are the result
 if ! pull_images_with_retry; then
-    if [ ${#FAILED_PULLS[@]} -eq 0 ]; then
+    if [[ ${#FAILED_PULLS[@]} -eq 0 ]]; then
         abort_before_restart "Image pull aborted (see the error above)."
     fi
     MISSING_IMAGES=()
     for svc in "${FAILED_PULLS[@]}"; do
         # `config --images SERVICE` also lists the images of its depends_on services, so read its own key
-        image=$($COMPOSE_CMD -p "localai" "${COMPOSE_FILES[@]}" config --format json "$svc" \
-            | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"][sys.argv[1]].get("image",""))' "$svc" 2>/dev/null) || image=""
-        if [ -z "$image" ]; then
-            log_error "Could not resolve the image of $svc; check the compose files with: docker compose -p localai config"
-            MISSING_IMAGES+=("$svc")
-        elif ! docker image inspect "$image" >/dev/null 2>&1; then
-            MISSING_IMAGES+=("$svc")
+        image=$({ ${COMPOSE_CMD} -p "localai" "${COMPOSE_FILES[@]}" config --format json "${svc}" || true; } \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"][sys.argv[1]].get("image",""))' "${svc}" 2>/dev/null) || image=""
+        if [[ -z "${image}" ]]; then
+            log_error "Could not resolve the image of ${svc}; check the compose files with: docker compose -p localai config"
+            MISSING_IMAGES+=("${svc}")
+        elif ! docker image inspect "${image}" >/dev/null 2>&1; then
+            MISSING_IMAGES+=("${svc}")
         fi
     done
-    if [ ${#MISSING_IMAGES[@]} -gt 0 ]; then
+    if [[ ${#MISSING_IMAGES[@]} -gt 0 ]]; then
         abort_before_restart "No usable image for: ${MISSING_IMAGES[*]}. Run 'make pull', then 'make update' again; if the pull error says 'manifest unknown' or 'not found', check the image tag/version of that service in .env."
     fi
     log_warning "Could not pull new images for: ${FAILED_PULLS[*]}. They will be recreated from the image already on the server; continuing the update."
@@ -138,6 +139,7 @@ for ((i = 1; i < ${#COMPOSE_FILES[@]}; i += 2)); do
         *) BUILD_COMPOSE_FILES+=("-f" "${COMPOSE_FILES[i]}") ;;
     esac
 done
+# shellcheck disable=SC2310 # compose_with_retry returns the compose result as status after its retries
 if ! compose_with_retry "Build of local images" "${BUILD_COMPOSE_FILES[@]}" build --pull; then
     abort_before_restart "Could not build the local images. Check the network and run 'make update' again."
 fi
@@ -145,19 +147,20 @@ fi
 # Start PostgreSQL first to initialize databases before other services
 set_telemetry_stage "update_db_init"
 log_info "Starting PostgreSQL..."
-$COMPOSE_CMD -p "localai" up -d postgres || { log_error "Failed to start PostgreSQL"; exit 1; }
+${COMPOSE_CMD} -p "localai" up -d postgres || { log_error "Failed to start PostgreSQL"; exit 1; }
 
 # Initialize PostgreSQL databases for services (creates if not exist)
 # This must run BEFORE other services that depend on these databases
-source "$SCRIPT_DIR/databases.sh"
+source "${SCRIPT_DIR}/databases.sh"
+# shellcheck disable=SC2310 # init_all_databases expects set -e off: a failed create_database or ((n++)) from 0 returns 1. Its status is the result.
 init_all_databases || { log_warning "Database initialization had issues, but continuing..."; }
 
 # Start all services using the 06_run_services.sh script (postgres is already running)
 set_telemetry_stage "update_services_start"
 log_info "Running Services..."
-bash "$RUN_SERVICES_SCRIPT" || { log_error "Failed to start services. Check logs for details."; exit 1; }
+bash "${RUN_SERVICES_SCRIPT}" || { log_error "Failed to start services. Check logs for details."; exit 1; }
 
-if [ ${#FAILED_PULLS[@]} -eq 0 ]; then
+if [[ ${#FAILED_PULLS[@]} -eq 0 ]]; then
     log_success "Update application completed successfully!"
 else
     log_warning "Update applied, but some services may still run their previous image (listed at the end)."
@@ -166,25 +169,26 @@ fi
 # --- Fix file permissions ---
 set_telemetry_stage "update_fix_perms"
 log_info "Fixing file permissions..."
-bash "$SCRIPT_DIR/08_fix_permissions.sh" || {
+bash "${SCRIPT_DIR}/08_fix_permissions.sh" || {
     log_warning "Fixing file permissions reported an error (see above). The services were updated; follow the message above to fix what it names."
 }
 # --- End of Fix permissions ---
 
 # --- Display Final Report with Credentials ---
 set_telemetry_stage "update_final_report"
-bash "$SCRIPT_DIR/07_final_report.sh" || {
+bash "${SCRIPT_DIR}/07_final_report.sh" || {
     log_warning "Failed to display the final report. This does not affect the update."
     # We don't exit 1 here as the update itself was successful.
 }
 # --- End of Final Report ---
 
-if [ ${#FAILED_PULLS[@]} -gt 0 ]; then
+if [[ ${#FAILED_PULLS[@]} -gt 0 ]]; then
     log_warning "These services may still run their previous image, because the new one could not be downloaded: ${FAILED_PULLS[*]}"
     log_warning "They may not work with the updated services; check 'make status' and 'make doctor'. To finish the update, run: make pull && make restart"
 fi
 
 # Send telemetry: update completed with current services
-send_telemetry "update_complete" "$(read_env_var COMPOSE_PROFILES)"
+# shellcheck disable=SC2310,SC2311 # read_env_var prints nothing when the variable is missing; telemetry is best-effort
+send_telemetry "update_complete" "$(read_env_var COMPOSE_PROFILES || true)"
 
 exit 0

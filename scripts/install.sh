@@ -25,7 +25,7 @@ source "$(dirname "$0")/utils.sh"
 # selfhost-ai or, via the pre-rename URLs, n8n-install / n8n-installer)
 current_path=$(pwd)
 for _repo_dir in "selfhost-ai" "n8n-install" "n8n-installer"; do
-    if [[ "$current_path" == *"/${_repo_dir}/${_repo_dir}" ]]; then
+    if [[ "${current_path}" == *"/${_repo_dir}/${_repo_dir}" ]]; then
         # Only treat this as an accidental nested clone if the parent
         # directory is itself a copy of this repository - the third marker
         # is unique to this project, so a foreign compose stack that happens
@@ -42,7 +42,7 @@ for _repo_dir in "selfhost-ai" "n8n-install" "n8n-installer"; do
             # The deleted clone may be where this script was loaded from, so
             # relative paths can no longer be trusted: restart the installer
             # from the surviving outer copy.
-            log_info "Re-executing installer from $(pwd)..."
+            log_info "Re-executing installer from $(pwd || true)..."
             exec sudo bash "./scripts/install.sh" "$@"
         fi
         break
@@ -53,13 +53,14 @@ done
 init_paths
 
 # Source telemetry functions
-source "$SCRIPT_DIR/telemetry.sh"
+source "${SCRIPT_DIR}/telemetry.sh"
 
 # Setup error telemetry trap for tracking failures
 setup_error_telemetry_trap
 
 # Generate installation ID for telemetry correlation (before .env exists)
 # This ID will be saved to .env by 03_generate_secrets.sh
+# shellcheck disable=SC2311 # get_installation_id falls back to a new ID and handles its own errors
 INSTALLATION_ID=$(get_installation_id)
 export INSTALLATION_ID
 
@@ -83,33 +84,33 @@ non_executable_scripts=()
 
 for script in "${required_scripts[@]}"; do
     # Check directly in the current directory (SCRIPT_DIR)
-    script_path="$SCRIPT_DIR/$script"
-    if [ ! -f "$script_path" ]; then
-        missing_scripts+=("$script")
-    elif [ ! -x "$script_path" ]; then
-        non_executable_scripts+=("$script")
+    script_path="${SCRIPT_DIR}/${script}"
+    if [[ ! -f "${script_path}" ]]; then
+        missing_scripts+=("${script}")
+    elif [[ ! -x "${script_path}" ]]; then
+        non_executable_scripts+=("${script}")
     fi
 done
 
-if [ ${#missing_scripts[@]} -gt 0 ]; then
+if [[ ${#missing_scripts[@]} -gt 0 ]]; then
     # Update error message to reflect current directory check
-    log_error "The following required scripts are missing in $SCRIPT_DIR:"
+    log_error "The following required scripts are missing in ${SCRIPT_DIR}:"
     printf " - %s\n" "${missing_scripts[@]}"
     exit 1
 fi
 
 # Attempt to make scripts executable if they are not
-if [ ${#non_executable_scripts[@]} -gt 0 ]; then
+if [[ ${#non_executable_scripts[@]} -gt 0 ]]; then
     log_warning "The following scripts were not executable and will be made executable:"
     printf " - %s\n" "${non_executable_scripts[@]}"
     # Make all .sh files in the current directory executable
-    chmod +x "$SCRIPT_DIR"/*.sh
+    chmod +x "${SCRIPT_DIR}"/*.sh
     # Re-check after chmod
     for script in "${non_executable_scripts[@]}"; do
-         script_path="$SCRIPT_DIR/$script"
-         if [ ! -x "$script_path" ]; then
+         script_path="${SCRIPT_DIR}/${script}"
+         if [[ ! -x "${script_path}" ]]; then
             # Update error message
-            log_error "Failed to make '$script' in $SCRIPT_DIR executable. Please check permissions."
+            log_error "Failed to make '${script}' in ${SCRIPT_DIR} executable. Please check permissions."
             exit 1
          fi
     done
@@ -120,27 +121,27 @@ fi
 
 show_step 1 8 "System Preparation"
 set_telemetry_stage "system_prep"
-bash "$SCRIPT_DIR/01_system_preparation.sh" || { log_error "System Preparation failed"; exit 1; }
+bash "${SCRIPT_DIR}/01_system_preparation.sh" || { log_error "System Preparation failed"; exit 1; }
 log_success "System preparation complete!"
 
 show_step 2 8 "Installing Docker"
 set_telemetry_stage "docker_install"
-bash "$SCRIPT_DIR/02_install_docker.sh" || { log_error "Docker Installation failed"; exit 1; }
+bash "${SCRIPT_DIR}/02_install_docker.sh" || { log_error "Docker Installation failed"; exit 1; }
 log_success "Docker installation complete!"
 
 show_step 3 8 "Generating Secrets and Configuration"
 set_telemetry_stage "secrets_gen"
-bash "$SCRIPT_DIR/03_generate_secrets.sh" || { log_error "Secret/Config Generation failed"; exit 1; }
+bash "${SCRIPT_DIR}/03_generate_secrets.sh" || { log_error "Secret/Config Generation failed"; exit 1; }
 log_success "Secret/Config Generation complete!"
 
 show_step 4 8 "Running Service Selection Wizard"
 set_telemetry_stage "wizard"
-bash "$SCRIPT_DIR/04_wizard.sh" || { log_error "Service Selection Wizard failed"; exit 1; }
+bash "${SCRIPT_DIR}/04_wizard.sh" || { log_error "Service Selection Wizard failed"; exit 1; }
 log_success "Service Selection Wizard complete!"
 
 show_step 5 8 "Configure Services"
 set_telemetry_stage "configure"
-bash "$SCRIPT_DIR/05_configure_services.sh" || { log_error "Configure Services failed"; exit 1; }
+bash "${SCRIPT_DIR}/05_configure_services.sh" || { log_error "Configure Services failed"; exit 1; }
 log_success "Configure Services complete!"
 
 show_step 6 8 "Running Services"
@@ -151,12 +152,13 @@ docker compose -p localai up -d postgres || { log_error "Failed to start Postgre
 
 # Initialize PostgreSQL databases for services (creates if not exist)
 # This must run BEFORE other services that depend on these databases
-source "$SCRIPT_DIR/databases.sh"
+source "${SCRIPT_DIR}/databases.sh"
+# shellcheck disable=SC2310 # init_all_databases expects set -e off: a failed create_database or ((n++)) from 0 returns 1. Its status is the result.
 init_all_databases || { log_warning "Database initialization had issues, but continuing..."; }
 
 # Now start all services (postgres is already running)
 set_telemetry_stage "services_start"
-bash "$SCRIPT_DIR/06_run_services.sh" || { log_error "Running Services failed"; exit 1; }
+bash "${SCRIPT_DIR}/06_run_services.sh" || { log_error "Running Services failed"; exit 1; }
 log_success "Running Services complete!"
 
 show_step 7 8 "Generating Final Report"
@@ -171,17 +173,18 @@ echo -e "  ${GREEN}*${NC} Docker and Docker Compose installed"
 echo -e "  ${GREEN}*${NC} '.env' generated with secure passwords and secrets"
 echo -e "  ${GREEN}*${NC} Services launched via Docker Compose"
 
-bash "$SCRIPT_DIR/07_final_report.sh" || { log_error "Final Report Generation failed"; exit 1; }
+bash "${SCRIPT_DIR}/07_final_report.sh" || { log_error "Final Report Generation failed"; exit 1; }
 log_success "Final Report generated!"
 
 show_step 8 8 "Fixing File Permissions"
 set_telemetry_stage "fix_perms"
-bash "$SCRIPT_DIR/08_fix_permissions.sh" || { log_error "Fix Permissions failed"; exit 1; }
+bash "${SCRIPT_DIR}/08_fix_permissions.sh" || { log_error "Fix Permissions failed"; exit 1; }
 log_success "File permissions fixed!"
 
 log_success "Installation complete!"
 
 # Send telemetry: installation completed with selected services
-send_telemetry "install_complete" "$(read_env_var COMPOSE_PROFILES)"
+# shellcheck disable=SC2310,SC2311 # read_env_var prints nothing when the variable is missing; telemetry is best-effort
+send_telemetry "install_complete" "$(read_env_var COMPOSE_PROFILES || true)"
 
 exit 0

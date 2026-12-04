@@ -2,6 +2,7 @@
 
 # Preview available updates for Docker images without applying them
 # This is a "dry-run" mode for the update process
+# shellcheck disable=SC2310 # predicates (is_profile_active, load_env) return their result as status and handle errors themselves (file-wide)
 
 set -e
 
@@ -20,14 +21,14 @@ echo ""
 # Function to get local image digest
 get_local_digest() {
     local image="$1"
-    docker image inspect "$image" --format='{{index .RepoDigests 0}}' 2>/dev/null | cut -d'@' -f2 | head -c 19
+    docker image inspect "${image}" --format='{{index .RepoDigests 0}}' 2>/dev/null | cut -d'@' -f2 | head -c 19 || true
 }
 
 # Function to get remote image digest (without pulling)
 get_remote_digest() {
     local image="$1"
     # Use docker manifest inspect to get remote digest without pulling
-    docker manifest inspect "$image" 2>/dev/null | grep -m1 '"digest"' | cut -d'"' -f4 | head -c 19
+    docker manifest inspect "${image}" 2>/dev/null | grep -m1 '"digest"' | cut -d'"' -f4 | head -c 19 || true
 }
 
 # Function to check if an update is available
@@ -36,30 +37,33 @@ check_image_update() {
     local image="$2"
 
     # Skip if image is empty
-    if [ -z "$image" ]; then
+    if [[ -z "${image}" ]]; then
         return
     fi
 
-    local local_digest=$(get_local_digest "$image")
-    local remote_digest=$(get_remote_digest "$image")
+    local local_digest remote_digest
+    # shellcheck disable=SC2311 # get_*_digest print nothing on failure; an empty digest is handled below
+    local_digest=$(get_local_digest "${image}")
+    # shellcheck disable=SC2311 # get_*_digest print nothing on failure; an empty digest is handled below
+    remote_digest=$(get_remote_digest "${image}")
 
-    if [ -z "$local_digest" ]; then
-        printf "  ${YELLOW}%-20s${NC} %-45s ${BLUE}[Not installed]${NC}\n" "$service_name" "$image"
+    if [[ -z "${local_digest}" ]]; then
+        printf "  ${YELLOW}%-20s${NC} %-45s ${BLUE}[Not installed]${NC}\n" "${service_name}" "${image}"
         return
     fi
 
-    if [ -z "$remote_digest" ]; then
-        printf "  ${YELLOW}%-20s${NC} %-45s ${YELLOW}[Cannot check]${NC}\n" "$service_name" "$image"
+    if [[ -z "${remote_digest}" ]]; then
+        printf "  ${YELLOW}%-20s${NC} %-45s ${YELLOW}[Cannot check]${NC}\n" "${service_name}" "${image}"
         return
     fi
 
-    if [ "$local_digest" != "$remote_digest" ]; then
-        printf "  ${GREEN}%-20s${NC} %-45s ${GREEN}[Update available]${NC}\n" "$service_name" "$image"
-        echo "                     Local:  $local_digest..."
-        echo "                     Remote: $remote_digest..."
+    if [[ "${local_digest}" != "${remote_digest}" ]]; then
+        printf "  ${GREEN}%-20s${NC} %-45s ${GREEN}[Update available]${NC}\n" "${service_name}" "${image}"
+        echo "                     Local:  ${local_digest}..."
+        echo "                     Remote: ${remote_digest}..."
         UPDATES_AVAILABLE=$((UPDATES_AVAILABLE + 1))
     else
-        printf "  ${NC}%-20s${NC} %-45s ${NC}[Up to date]${NC}\n" "$service_name" "$image"
+        printf "  ${NC}%-20s${NC} %-45s ${NC}[Up to date]${NC}\n" "${service_name}" "${image}"
     fi
 }
 
@@ -192,8 +196,8 @@ fi
 log_divider
 echo ""
 
-if [ $UPDATES_AVAILABLE -gt 0 ]; then
-    echo -e "  ${BRIGHT_GREEN}$UPDATES_AVAILABLE update(s) available!${NC}"
+if [[ "${UPDATES_AVAILABLE}" -gt 0 ]]; then
+    echo -e "  ${BRIGHT_GREEN}${UPDATES_AVAILABLE} update(s) available!${NC}"
     echo ""
     echo -e "  ${WHITE}To apply updates, run:${NC}"
     echo -e "    ${CYAN}make update${NC}"

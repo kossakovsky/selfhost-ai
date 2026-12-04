@@ -16,6 +16,8 @@ This is **Selfhost AI** (repository `selfhost-ai`, formerly `n8n-install`), a Do
 ### Key Files
 
 - `Makefile`: Common commands (install, update, logs, etc.)
+- `.shellcheckrc`: ShellCheck config for `make lint` (`enable=all`, `external-sources=true`, `source-path=SCRIPTDIR`)
+- `.githooks/pre-commit`: Versioned pre-commit hook running `make -s lint`; enabled per clone with `make hooks`
 - `docker-compose.yml`: Service definitions with profiles
 - `Caddyfile`: Reverse proxy configuration with automatic HTTPS
 - `.env`: Generated secrets and configuration (from `.env.example`)
@@ -440,6 +442,8 @@ These are backed up before `git reset --hard` and restored after.
 ### Syntax Validation
 
 `make lint` syntax-checks every `scripts/*.sh` and `openclaw/init.sh` (`sh -n` for `#!/bin/sh` scripts, `bash -n` for the rest) and `make test` runs the compose check, so the two cover everything below.
+
+`make lint` also runs ShellCheck with `enable=all` over every `*.sh` and `.githooks/pre-commit` that git lists as tracked or untracked-but-not-ignored and that exists in the working tree (config in `.shellcheckrc`: `external-sources=true` + `source-path=SCRIPTDIR`, so the sourced `utils.sh` is analysed too; one file per process in parallel). It fails with an install hint when `shellcheck` is missing, and also when `git ls-files` fails (not a work tree, `dubious ownership` under sudo) or lists nothing. Reference version: ShellCheck 0.12.0 (older apt versions report a different set). `make hooks` (`git config core.hooksPath .githooks`) enables `.githooks/pre-commit`, which runs `make -s lint` over the working tree (not the staged index) before each commit and fails without `shellcheck`. Fix findings in the code; add `# shellcheck disable=SCxxxx # reason` only where the fix would change behaviour - predicates in `if` (SC2310), helpers in `$(...)` (SC2311), variables that come from `.env` (SC2154). Never add `set -o pipefail`/`inherit_errexit` or move a `$(...)` into a separate assignment under `set -e` to silence a finding: append `|| true` inside the substitution instead.
 
 ```bash
 # Docker Compose syntax

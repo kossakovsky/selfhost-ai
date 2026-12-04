@@ -17,6 +17,8 @@
 # Usage: bash scripts/07_final_report.sh
 # =============================================================================
 
+# shellcheck disable=SC2310 # predicates (is_profile_active, openclaw_init_failed) and load_env return their result as status and handle errors themselves (file-wide)
+
 set -e
 
 # Source the utilities file and initialize paths
@@ -27,9 +29,9 @@ init_paths
 load_env || exit 1
 
 # Generate welcome page data
-if [ -f "$SCRIPT_DIR/generate_welcome_page.sh" ]; then
+if [[ -f "${SCRIPT_DIR}/generate_welcome_page.sh" ]]; then
     log_info "Generating welcome page..."
-    bash "$SCRIPT_DIR/generate_welcome_page.sh" || log_warning "Failed to generate welcome page"
+    bash "${SCRIPT_DIR}/generate_welcome_page.sh" || log_warning "Failed to generate welcome page"
 fi
 
 # Helper function to print a divider line
@@ -41,14 +43,14 @@ print_line() {
 print_credential() {
     local label="$1"
     local value="$2"
-    printf "  ${CYAN}%-12s${NC} ${WHITE}%s${NC}\n" "$label:" "$value"
+    printf "  ${CYAN}%-12s${NC} ${WHITE}%s${NC}\n" "${label}:" "${value}"
 }
 
 # Helper function to print section header
 print_section() {
     local title="$1"
     echo ""
-    echo -e "${BOLD}${BRIGHT_GREEN}  $title${NC}"
+    echo -e "${BOLD}${BRIGHT_GREEN}  ${title}${NC}"
     echo -e "  ${DIM}$(printf '%.0s-' {1..40})${NC}"
 }
 
@@ -86,14 +88,14 @@ if is_profile_active "n8n"; then
     echo -e "     ${GREEN}*${NC} ${WHITE}n8n${NC}: Complete first-run setup with your email"
 fi
 if is_profile_active "n8n-mcp"; then
-    if [ -z "${N8N_API_KEY:-}" ]; then
+    if [[ -z "${N8N_API_KEY:-}" ]]; then
         echo -e "     ${GREEN}*${NC} ${WHITE}n8n-MCP${NC}: running in documentation-only mode"
         echo -e "       To enable workflow management: in n8n open Settings > n8n API,"
         echo -e "       create an API key, set N8N_API_KEY in .env, then run 'make restart'"
     else
         echo -e "     ${GREEN}*${NC} ${WHITE}n8n-MCP${NC}: workflow-management tools enabled (N8N_API_KEY is set)"
     fi
-    if [ -z "${N8N_MCP_ACCESS_TOKEN:-}" ]; then
+    if [[ -z "${N8N_MCP_ACCESS_TOKEN:-}" ]]; then
         echo -e "       Optional: set N8N_MCP_ACCESS_TOKEN in .env (n8n Settings > Instance-level MCP > Connect > API key)"
         echo -e "       to unlock agents, version history and dynamic node resources, then run 'make restart'"
     fi
@@ -103,11 +105,11 @@ fi
 if is_profile_active "n8n-sandbox"; then
     echo -e "     ${GREEN}*${NC} ${WHITE}n8n Assistant${NC}: the code sandbox is configured. In n8n open Settings > Instance AI"
     echo -e "       and add a model API key to switch the assistant on"
-    if [ "${N8N_SANDBOX_RUNNER_RUNTIME:-runc}" = "sysbox-runc" ] && [ "${N8N_SANDBOX_RUNNER_PRIVILEGED:-false}" = "true" ]; then
+    if [[ "${N8N_SANDBOX_RUNNER_RUNTIME:-runc}" == "sysbox-runc" ]] && [[ "${N8N_SANDBOX_RUNNER_PRIVILEGED:-false}" == "true" ]]; then
         echo -e "       ${RED}Sandbox runner is misconfigured (sysbox-runc together with privileged) and cannot start - run 'make update'${NC}"
-    elif [ "${N8N_SANDBOX_RUNNER_RUNTIME:-runc}" = "sysbox-runc" ]; then
+    elif [[ "${N8N_SANDBOX_RUNNER_RUNTIME:-runc}" == "sysbox-runc" ]]; then
         echo -e "       Sandbox runner isolated with sysbox-runc"
-    elif [ "${N8N_SANDBOX_RUNNER_PRIVILEGED:-false}" = "true" ]; then
+    elif [[ "${N8N_SANDBOX_RUNNER_PRIVILEGED:-false}" == "true" ]]; then
         echo -e "       ${YELLOW}Sandbox runner runs PRIVILEGED (Sysbox could not be installed) - root-equivalent on this host${NC}"
     else
         echo -e "       ${RED}Sandbox runner is neither sysbox-isolated nor privileged and cannot start - run 'make update'${NC}"
@@ -127,7 +129,7 @@ if is_profile_active "keelflow"; then
 fi
 if is_profile_active "open-webui"; then
     echo -e "     ${GREEN}*${NC} ${WHITE}Open WebUI${NC}: Register your account"
-    if [ "${OPEN_WEBUI_DATABASE:-sqlite}" != "postgres" ]; then
+    if [[ "${OPEN_WEBUI_DATABASE:-sqlite}" != "postgres" ]]; then
         echo -e "       ${WHITE}Storage${NC}: SQLite. PostgreSQL avoids 'database is locked' errors with"
         echo -e "       several tabs/devices - see docs/open-webui-postgres.md"
         echo -e "       (switching requires manual data migration)."
@@ -141,15 +143,15 @@ if is_profile_active "open-webui"; then
         if ! docker inspect open-webui >/dev/null 2>&1; then
             echo -e "       ${RED}WARNING${NC}: the open-webui container does not exist, so the storage"
             echo -e "       backend could not be verified. Run 'make doctor' once it is up."
-        elif ! docker inspect open-webui --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null \
+        elif ! { docker inspect open-webui --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null || true; } \
             | grep -q '^DATABASE_URL=postgresql://'; then
             echo -e "       ${RED}WARNING${NC}: the running open-webui container has no PostgreSQL"
             echo -e "       DATABASE_URL - it is on SQLite and will look EMPTY. Run 'make doctor'."
         elif ! docker exec postgres pg_isready -U postgres >/dev/null 2>&1; then
             echo -e "       ${RED}WARNING${NC}: PostgreSQL is not reachable, so the 'openwebui' database"
             echo -e "       could not be verified. Run 'make doctor'."
-        elif ! docker exec postgres psql -U postgres -tAc \
-            "SELECT 1 FROM pg_database WHERE datname='openwebui'" 2>/dev/null | grep -q 1; then
+        elif ! { docker exec postgres psql -U postgres -tAc \
+            "SELECT 1 FROM pg_database WHERE datname='openwebui'" 2>/dev/null || true; } | grep -q 1; then
             echo -e "       ${RED}WARNING${NC}: the 'openwebui' database does not exist. Open WebUI will"
             echo -e "       start but fail on every request. Re-run 'make update', then 'make doctor'."
         fi
@@ -169,8 +171,9 @@ if is_profile_active "gost"; then
 fi
 if is_profile_active "cpu" || is_profile_active "gpu-nvidia" || is_profile_active "gpu-amd"; then
     echo -e "     ${GREEN}*${NC} ${WHITE}Ollama API${NC}: To expose externally, point DNS at ${OLLAMA_HOSTNAME:-<OLLAMA_HOSTNAME>} and send 'Authorization: Bearer <token>' (see Welcome Page)"
+    # shellcheck disable=SC2311 # normalized_ollama_instance_count only echoes a value and always returns 0
     OLLAMA_REPORT_COUNT="$(normalized_ollama_instance_count)"
-    if [ "$OLLAMA_REPORT_COUNT" -gt 1 ]; then
+    if [[ "${OLLAMA_REPORT_COUNT}" -gt 1 ]]; then
         echo -e "     ${GREEN}*${NC} ${WHITE}Ollama instances${NC}: ${OLLAMA_REPORT_COUNT} configured (ollama, ollama2, ...), internal only at"
         echo -e "       http://ollama<N>:11434, sharing one model store. Tune each with OLLAMA<N>_* in .env"
     fi
@@ -184,13 +187,14 @@ if is_profile_active "openclaw"; then
     echo -e "     ${GREEN}*${NC} ${WHITE}OpenClaw${NC}: log in with the credentials from the Welcome Page, then pick a model"
     echo -e "       in Settings > Models > Defaults for all agents. Telegram senders get a pairing code:"
     echo -e "       ${CYAN}make openclaw a=\"pairing approve telegram <CODE>\"${NC}"
-    if [ -z "${OPENCLAW_TELEGRAM_BOT_TOKEN:-}" ]; then
+    if [[ -z "${OPENCLAW_TELEGRAM_BOT_TOKEN:-}" ]]; then
         echo -e "       No Telegram token in .env: set OPENCLAW_TELEGRAM_BOT_TOKEN and run 'make restart' (or configure Telegram in the dashboard)"
     fi
-    if [ -z "${OPENCLAW_OPENROUTER_API_KEY:-}" ]; then
+    if [[ -z "${OPENCLAW_OPENROUTER_API_KEY:-}" ]]; then
         echo -e "       Optional: to use OpenRouter, set OPENCLAW_OPENROUTER_API_KEY in .env and run 'make restart' (or connect a provider in Settings > Models)"
     fi
-    echo -e "       ${YELLOW}Warning:${NC} the agent has full server access ('ssh host' as $(get_real_user), Docker socket)"
+    # shellcheck disable=SC2311 # get_real_user handles its own errors and always echoes a user name
+    echo -e "       ${YELLOW}Warning:${NC} the agent has full server access ('ssh host' as $(get_real_user || true), Docker socket)"
     if openclaw_init_failed; then
         echo -e "       ${RED}openclaw-init failed${NC}: the dashboard has likely fallen back to OPENCLAW_GATEWAY_PASSWORD"
         echo -e "       from .env plus browser approval. See 'make logs s=openclaw-init' and run 'make doctor'"

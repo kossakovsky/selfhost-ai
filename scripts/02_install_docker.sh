@@ -20,7 +20,7 @@ source "$(dirname "$0")/utils.sh"
 
 # 1. Preparing the environment
 export DEBIAN_FRONTEND=noninteractive
-APT_OPTIONS="-o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef -y"
+APT_OPTIONS=(-o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef -y)
 
 # Configuration for apt retry logic
 APT_RETRY_COUNT=10
@@ -33,12 +33,12 @@ run_apt_with_retry() {
     for ((i=1; i<=APT_RETRY_COUNT; i++)); do
         # Check for dpkg locks using fuser
         if fuser /var/lib/dpkg/lock >/dev/null 2>&1 || fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; then
-            sleep $APT_RETRY_WAIT
+            sleep "${APT_RETRY_WAIT}"
             continue
         fi
         # Check for apt locks using fuser
         if fuser /var/lib/apt/lists/lock >/dev/null 2>&1 || fuser /var/cache/apt/archives/lock >/dev/null 2>&1; then
-            sleep $APT_RETRY_WAIT
+            sleep "${APT_RETRY_WAIT}"
             continue
         fi
 
@@ -47,15 +47,15 @@ run_apt_with_retry() {
             return 0
         else
             local exit_code=$?
-            if [ $i -lt $APT_RETRY_COUNT ]; then
-                sleep $APT_RETRY_WAIT
+            if [[ "${i}" -lt "${APT_RETRY_COUNT}" ]]; then
+                sleep "${APT_RETRY_WAIT}"
             else
-                return $exit_code
+                return "${exit_code}"
             fi
         fi
     done
 
-    log_error "Failed to acquire lock or run command after $APT_RETRY_COUNT attempts: apt-get $cmd_str"
+    log_error "Failed to acquire lock or run command after ${APT_RETRY_COUNT} attempts: apt-get ${cmd_str}"
     return 1
 }
 
@@ -76,13 +76,13 @@ if command -v docker &> /dev/null; then
     # Get the original user who invoked sudo
     ORIGINAL_USER=${SUDO_USER:-$(whoami)}
     # Skip user operations if we're root and SUDO_USER is not set
-    if [ "$ORIGINAL_USER" != "root" ] && id "$ORIGINAL_USER" &>/dev/null; then
+    if [[ "${ORIGINAL_USER}" != "root" ]] && id "${ORIGINAL_USER}" &>/dev/null; then
         # Check docker group membership
-        if groups "$ORIGINAL_USER" | grep &> /dev/null '\bdocker\b'; then
-            log_info "User '$ORIGINAL_USER' is already in the docker group."
+        if { groups "${ORIGINAL_USER}" || true; } | grep &> /dev/null '\bdocker\b'; then
+            log_info "User '${ORIGINAL_USER}' is already in the docker group."
         else
-            log_info "Adding user '$ORIGINAL_USER' to the docker group..."
-            usermod -aG docker "$ORIGINAL_USER"
+            log_info "Adding user '${ORIGINAL_USER}' to the docker group..."
+            usermod -aG docker "${ORIGINAL_USER}"
         fi
     else
         log_warning "Could not identify a non-root user. Docker will only be available for the root user."
@@ -95,7 +95,8 @@ fi
 log_subheader "Dependencies"
 log_info "Installing necessary dependencies..."
 run_apt_with_retry update -qq
-run_apt_with_retry install -qq $APT_OPTIONS \
+# shellcheck disable=SC2310 # run_apt_with_retry handles apt failures itself and returns the apt status
+run_apt_with_retry install -qq "${APT_OPTIONS[@]}" \
   ca-certificates \
   curl \
   gnupg \
@@ -105,21 +106,24 @@ run_apt_with_retry install -qq $APT_OPTIONS \
 log_subheader "Docker Repository"
 log_info "Adding Docker's GPG key..."
 install -m 0755 -d /etc/apt/keyrings
-curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+{ curl -fsSL https://download.docker.com/linux/ubuntu/gpg || true; } | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
 chmod a+r /etc/apt/keyrings/docker.gpg
 
 # 4. Adding the Docker repository
 log_info "Adding the official Docker APT repository..."
+# shellcheck source=/dev/null # /etc/os-release is a host file, not in the repo
+# shellcheck disable=SC2154 # VERSION_CODENAME is set by that /etc/os-release
 echo \
-  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu \
-  $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | \
+  "deb [arch=$(dpkg --print-architecture || true) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu \
+  $(. /etc/os-release && echo "${VERSION_CODENAME}" || true) stable" | \
   tee /etc/apt/sources.list.d/docker.list > /dev/null
 
 # 5. Installing Docker and Docker Compose
 log_subheader "Docker Installation"
 log_info "Installing Docker Engine and Compose Plugin..."
 run_apt_with_retry update -qq
-run_apt_with_retry install -qq $APT_OPTIONS \
+# shellcheck disable=SC2310 # run_apt_with_retry handles apt failures itself and returns the apt status
+run_apt_with_retry install -qq "${APT_OPTIONS[@]}" \
   docker-ce \
   docker-ce-cli \
   containerd.io \
@@ -129,9 +133,9 @@ run_apt_with_retry install -qq $APT_OPTIONS \
 # 6. Adding the user to the Docker group
 log_subheader "User Configuration"
 ORIGINAL_USER=${SUDO_USER:-$(whoami)}
-log_info "Adding user '$ORIGINAL_USER' to the docker group..."
-if id "$ORIGINAL_USER" &>/dev/null; then
-    usermod -aG docker "$ORIGINAL_USER"
+log_info "Adding user '${ORIGINAL_USER}' to the docker group..."
+if id "${ORIGINAL_USER}" &>/dev/null; then
+    usermod -aG docker "${ORIGINAL_USER}"
 fi
 
 # 7. Verifying the installation
