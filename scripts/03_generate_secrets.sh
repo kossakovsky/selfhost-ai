@@ -468,7 +468,7 @@ while IFS= read -r line || [[ -n "${line}" ]]; do
                     if [[ -n ${generated_values[${varName}]+_} ]]; then # if it was set (even to empty by user)
                         processed_line="${varName}=\"${generated_values[${varName}]}\""
                     else # Not set in generated_values, keep template's default if any, or make it empty
-                        if [[ "${currentValue}" =~ ^\$\{.*\} || -z "${currentValue}" ]]; then # if template is ${VAR} or empty
+                        if [[ "${currentValue}" == "\${"*"}"* || -z "${currentValue}" ]]; then # if template is ${VAR} or empty
                             processed_line="${varName}=\"\""
                         else # template has a default simple value
                             processed_line="${varName}=\"${currentValue}\"" # Use template's default, and quote it
@@ -480,7 +480,7 @@ while IFS= read -r line || [[ -n "${line}" ]]; do
 
             if [[ ${is_user_input_var} -eq 0 ]]; then # Not a user input var, not in VARS_TO_GENERATE, not in existing
                 trimmed_value=$(echo "${currentValue}" | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'//")
-                if [[ -n "${varName}" && -n "${trimmed_value}" && "${trimmed_value}" != "\${INSTANCE_DOMAIN}" && "${trimmed_value}" != "\${SUBDOMAIN_WILDCARD_CERT}" && ! "${trimmed_value}" =~ ^\\$\\{ ]]; then # Check for other placeholders
+                if [[ -n "${varName}" && -n "${trimmed_value}" && "${trimmed_value}" != "\${INSTANCE_DOMAIN}" && "${trimmed_value}" != "\${SUBDOMAIN_WILDCARD_CERT}" && "${trimmed_value}" != "\${"* ]]; then # Check for other placeholders
                     # Only store if not already in generated_values and not a placeholder reference
                     if [[ -z "${generated_values[${varName}]}" ]]; then
                         generated_values["${varName}"]="${trimmed_value}"
