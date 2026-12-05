@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.18.3] - 2026-12-05
+
+### Fixed
+- **Installer** - On Ubuntu 26.04 (bash 5.3) `03_generate_secrets.sh` printed `[[: invalid regular expression '^\\$\\{'` for most lines of `.env.example`. The check for a value that starts with `${` was a regex with doubled escaping that never matched a `${...}` placeholder in any bash version: bash 4.4 to 5.2 already rejected it as invalid without a message, bash 3.2 never matched it, and bash 5.3 started printing the error. It is now a plain prefix check without a regex that behaves the same in every bash version. The generated `.env` does not change, since `.env.example` has no such values today ([issue #152](https://github.com/kossakovsky/selfhost-ai/issues/152)).
+
 ## [1.18.2] - 2026-10-27
 
 ### Fixed

@@ -5,7 +5,7 @@ one checkbox under it, details indented.
 
 ### S-01 Fix the placeholder check in 03_generate_secrets.sh (issue #152) --type task --mr
 
-- [ ] The installer fails on Ubuntu 26.04 in `scripts/03_generate_secrets.sh`: fix the "value starts with `${`" check, close issue #152 via a PR.
+- [x] The installer fails on Ubuntu 26.04 in `scripts/03_generate_secrets.sh`: fix the "value starts with `${`" check, close issue #152 via a PR.
   Issue: https://github.com/kossakovsky/selfhost-ai/issues/152 (read `gh issue view 152 --repo
   kossakovsky/selfhost-ai`). Context: `CLAUDE.md` (repo rules, CHANGELOG, commits), `scripts/03_generate_secrets.sh`.
 
@@ -25,3 +25,4 @@ one checkbox under it, details indented.
   How to check: `make lint`, `make test` are green; the check run on the values above under the bash version where
   the bug was.
   Done when: a PR into `main` is open (don't merge).
+  Done: Replaced the broken `=~ ^\\$\\{` placeholder regex in 03_generate_secrets.sh with a glob prefix check (plus `[[:space:]]` and sed quote fixes), release 1.18.3, PR #154.

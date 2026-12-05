@@ -158,7 +158,7 @@ declare -A generated_values
 if [[ -f "${OUTPUT_FILE}" ]]; then
     log_info "Found existing ${OUTPUT_FILE}. Reading its values to use as defaults and preserve current settings."
     while IFS= read -r line || [[ -n "${line}" ]]; do
-        if [[ -n "${line}" && ! "${line}" =~ ^\s*# && "${line}" == *"="* ]]; then
+        if [[ -n "${line}" && ! "${line}" =~ ^[[:space:]]*# && "${line}" == *"="* ]]; then
             # load_env sources .env, so "export FOO=bar" lines are valid - keep them
             line="${line#export }"
             varName=$(echo "${line}" | { cut -d'=' -f1 || true; } | xargs)
@@ -421,7 +421,7 @@ while IFS= read -r line || [[ -n "${line}" ]]; do
     processed_line=${line//"${DOMAIN_PLACEHOLDER}"/"${DOMAIN}"}
 
     # Check if it's a variable assignment line (non-empty, not comment, contains '=')
-    if [[ -n "${processed_line}" && ! "${processed_line}" =~ ^\s*# && "${processed_line}" == *"="* ]]; then
+    if [[ -n "${processed_line}" && ! "${processed_line}" =~ ^[[:space:]]*# && "${processed_line}" == *"="* ]]; then
         varName=$(echo "${processed_line}" | { cut -d'=' -f1 || true; } | xargs) # Trim whitespace
         currentValue=$(echo "${processed_line}" | cut -d'=' -f2-)
 
@@ -468,7 +468,7 @@ while IFS= read -r line || [[ -n "${line}" ]]; do
                     if [[ -n ${generated_values[${varName}]+_} ]]; then # if it was set (even to empty by user)
                         processed_line="${varName}=\"${generated_values[${varName}]}\""
                     else # Not set in generated_values, keep template's default if any, or make it empty
-                        if [[ "${currentValue}" =~ ^\$\{.*\} || -z "${currentValue}" ]]; then # if template is ${VAR} or empty
+                        if [[ "${currentValue}" == "\${"* || -z "${currentValue}" ]]; then
                             processed_line="${varName}=\"\""
                         else # template has a default simple value
                             processed_line="${varName}=\"${currentValue}\"" # Use template's default, and quote it
@@ -479,8 +479,8 @@ while IFS= read -r line || [[ -n "${line}" ]]; do
             done
 
             if [[ ${is_user_input_var} -eq 0 ]]; then # Not a user input var, not in VARS_TO_GENERATE, not in existing
-                trimmed_value=$(echo "${currentValue}" | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'//")
-                if [[ -n "${varName}" && -n "${trimmed_value}" && "${trimmed_value}" != "\${INSTANCE_DOMAIN}" && "${trimmed_value}" != "\${SUBDOMAIN_WILDCARD_CERT}" && ! "${trimmed_value}" =~ ^\\$\\{ ]]; then # Check for other placeholders
+                trimmed_value=$(echo "${currentValue}" | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")
+                if [[ -n "${varName}" && -n "${trimmed_value}" && "${trimmed_value}" != "\${"* ]]; then
                     # Only store if not already in generated_values and not a placeholder reference
                     if [[ -z "${generated_values[${varName}]}" ]]; then
                         generated_values["${varName}"]="${trimmed_value}"
