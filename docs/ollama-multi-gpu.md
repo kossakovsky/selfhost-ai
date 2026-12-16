@@ -27,6 +27,7 @@ The files are gitignored and applied on the next `make restart`. Only llama-serv
 
 ## Notes
 
+- **Size each model at its intended context length.** The [Qwen3 32B memory estimates](https://nocthost.com/tools/llm-memory-calculator/qwen3-32b) put Q4_K_M at about 22 GB of VRAM at 4K context and about 32 GB at 40K. Check the VRAM budget before pinning an instance to a GPU.
 - **On NVIDIA, set `OLLAMA_GPU_DEVICES` too.** Extra instances are pinned to explicit GPU IDs, but instance 1 falls back to a count-based reservation and may otherwise land on a GPU already assigned to `ollama2`. `make doctor` warns about this. On AMD, `OLLAMA_GPU_DEVICES` is ignored: extra instances are pinned with `HIP_VISIBLE_DEVICES`, while instance 1 still sees every GPU — pin it yourself in `docker-compose.override.yml` if that matters.
 - **All instances share one model store**, so each model is downloaded only once.
 - **Extra instances are internal only**, reachable at `http://ollama2:11434` from other containers — for example, add it as a second connection in Open WebUI. There are no published ports; if you need external access to a specific instance, add a `caddy-addon/site-*.conf` file.
