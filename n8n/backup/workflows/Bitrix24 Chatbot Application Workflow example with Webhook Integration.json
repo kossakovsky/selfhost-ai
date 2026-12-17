@@ -57,13 +57,13 @@
               "id": "030f8f90-2669-4c20-9eab-c572c4b7c70c",
               "name": "CLIENT_ID",
               "type": "string",
-              "value": "local.6779636e712043.37129431"
+              "value": "={{ $env.BITRIX24_CLIENT_ID }}"
             },
             {
               "id": "de9bbb7a-b782-4540-b259-527625db8490",
               "name": "CLIENT_SECRET",
               "type": "string",
-              "value": "dTzUfBoTFLxNhuzc1zsnDbCeii98ZaE5By4aQPQEOxLJAS9y6i"
+              "value": "={{ $env.BITRIX24_CLIENT_SECRET }}"
             },
             {
               "id": "86b7aff7-1e25-4b12-a366-23cf34e5a405",
