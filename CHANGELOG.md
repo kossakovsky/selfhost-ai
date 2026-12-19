@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.18.4] - 2026-12-19
+
+### Fixed
+- **n8n workflows** - The bundled "Bitrix24 Chatbot Application Workflow example with Webhook Integration" template shipped the Bitrix24 app credentials of the template's original author: a `CLIENT_ID` and `CLIENT_SECRET` in its Credentials node and, in its pinned test data, a captured webhook request with OAuth access/refresh tokens, the application token, the portal domain, and the webhook sender's IP and host header. The Credentials node now holds the placeholders `YOUR_BITRIX24_CLIENT_ID` / `YOUR_BITRIX24_CLIENT_SECRET`, to be replaced with the values of your own Bitrix24 local application, and the pinned data is removed. The update itself does not change workflows already in n8n; the fixed template replaces the existing copy on the next import (`make import`, answering Yes to the import question of the installer or `make update`, or any start of the stack while `RUN_N8N_IMPORT=true` is set in `.env`), and that import also overwrites your own edits to this workflow, so enter your Bitrix24 credentials again afterwards.
+
 ## [1.18.3] - 2026-12-05
 
 ### Fixed
