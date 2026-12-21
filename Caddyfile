@@ -8,9 +8,33 @@
 # Custom: Run 'make setup-tls' to use your own certificates
 import /etc/caddy/addons/tls-snippet.conf
 
+# Optional 2FA gate (docs/authelia.md). <SERVICE>_2FA and AUTHELIA_ENABLED pick the
+# _true or _false snippet before Caddy parses the file, so while they are false
+# nothing of Authelia is in the config. Any other value stops Caddy.
+(authelia_false) {
+}
+(authelia_true) {
+    forward_auth authelia:9091 {
+        uri /api/authz/forward-auth
+        # Authelia rejects plain http. Behind Cloudflare Tunnel the Welcome page
+        # reaches Caddy over http although the browser uses https.
+        header_up X-Forwarded-Proto https
+    }
+}
+(authelia_portal_false) {
+}
+(authelia_portal_true) {
+    {$AUTHELIA_HOSTNAME} {
+        import service_tls
+        reverse_proxy authelia:9091
+    }
+}
+import authelia_portal_{$AUTHELIA_ENABLED:false}
+
 # Appsmith
 {$APPSMITH_HOSTNAME} {
     import service_tls
+    import authelia_{$APPSMITH_2FA:false}
     reverse_proxy appsmith:80
 }
 
@@ -50,13 +74,14 @@ import /etc/caddy/addons/tls-snippet.conf
     reverse_proxy open-webui:8080
 }
 
-# OpenClaw: basic auth is the only login. The gateway runs in trusted-proxy
+# OpenClaw: basic auth is the only login OpenClaw itself sees. The gateway runs in trusted-proxy
 # mode and takes the user from X-Forwarded-User; header_up overwrites any value
 # the client sent, and openclaw-gateway resolves only on the private
 # openclaw-proxy network, the gateway's sole trusted proxy range. The WebSocket
 # goes through the same basic auth.
 {$OPENCLAW_HOSTNAME} {
     import service_tls
+    import authelia_{$OPENCLAW_2FA:false}
     basic_auth {
         {$OPENCLAW_USERNAME} {$OPENCLAW_PASSWORD_HASH}
     }
@@ -103,6 +128,7 @@ import /etc/caddy/addons/tls-snippet.conf
 # Dify
 {$DIFY_HOSTNAME} {
     import service_tls
+    import authelia_{$DIFY_2FA:false}
     reverse_proxy nginx:80
 }
 
@@ -124,6 +150,7 @@ import /etc/caddy/addons/tls-snippet.conf
 # Langfuse
 {$LANGFUSE_HOSTNAME} {
     import service_tls
+    import authelia_{$LANGFUSE_2FA:false}
     reverse_proxy langfuse-web:3000
 }
 
@@ -136,6 +163,7 @@ import /etc/caddy/addons/tls-snippet.conf
 # Grafana
 {$GRAFANA_HOSTNAME} {
     import service_tls
+    import authelia_{$GRAFANA_2FA:false}
     reverse_proxy grafana:3000
 }
 
@@ -148,6 +176,7 @@ import /etc/caddy/addons/tls-snippet.conf
 # Prometheus
 {$PROMETHEUS_HOSTNAME} {
     import service_tls
+    import authelia_{$PROMETHEUS_2FA:false}
     basic_auth {
         {$PROMETHEUS_USERNAME} {$PROMETHEUS_PASSWORD_HASH}
     }
@@ -157,6 +186,7 @@ import /etc/caddy/addons/tls-snippet.conf
 # Portainer
 {$PORTAINER_HOSTNAME} {
     import service_tls
+    import authelia_{$PORTAINER_2FA:false}
     reverse_proxy portainer:9000
 }
 
@@ -169,6 +199,7 @@ import /etc/caddy/addons/tls-snippet.conf
 # Temporal UI (workflow orchestration for Postiz)
 {$TEMPORAL_UI_HOSTNAME} {
     import service_tls
+    import authelia_{$TEMPORAL_UI_2FA:false}
     basic_auth {
         {$TEMPORAL_UI_USERNAME} {$TEMPORAL_UI_PASSWORD_HASH}
     }
@@ -253,6 +284,7 @@ https://{$NEO4J_HOSTNAME}:7687 {
 # NocoDB
 {$NOCODB_HOSTNAME} {
     import service_tls
+    import authelia_{$NOCODB_2FA:false}
     reverse_proxy nocodb:8080
 }
 
@@ -277,6 +309,7 @@ https://{$NEO4J_HOSTNAME}:7687 {
 # Welcome Page (Post-install dashboard)
 # HTTP block for Cloudflare Tunnel access (prevents redirect loop)
 http://{$WELCOME_HOSTNAME} {
+    import authelia_{$WELCOME_2FA:false}
     basic_auth {
         {$WELCOME_USERNAME} {$WELCOME_PASSWORD_HASH}
     }
@@ -288,6 +321,7 @@ http://{$WELCOME_HOSTNAME} {
 # HTTPS block for direct access
 {$WELCOME_HOSTNAME} {
     import service_tls
+    import authelia_{$WELCOME_2FA:false}
     basic_auth {
         {$WELCOME_USERNAME} {$WELCOME_PASSWORD_HASH}
     }

@@ -6,7 +6,7 @@ Cloudflare Tunnel provides zero-trust access to your services without exposing a
 
 Cloudflare Tunnel **bypasses Caddy** and connects directly to your services. This means:
 - You get Cloudflare's security features (DDoS protection, Web Application Firewall, etc.)
-- You lose Caddy's authentication features (basic auth for Prometheus, ComfyUI, SearXNG, etc.)
+- You lose Caddy's authentication features (basic auth for Prometheus, ComfyUI, SearXNG, etc., and the [Authelia 2FA gate](docs/authelia.md))
 - Each service needs its own public hostname configuration in Cloudflare
 
 ### Benefits
@@ -137,11 +137,11 @@ After DNS is configured, go to **Cloudflare One Dashboard** → **Networks** →
 | **Supabase** ¹     | supabase.yourdomain.com       | `http://kong:8000`           | Built-in login      |
 | **WAHA**           | waha.yourdomain.com           | `http://waha:3000`           | API key recommended |
 | **Weaviate**       | weaviate.yourdomain.com       | `http://weaviate:8080`       | API key recommended |
-| **Welcome Page** ² | welcome.yourdomain.com        | `http://caddy:80`            | ⚠️ Loses Caddy auth  |
+| **Welcome Page** ² | welcome.yourdomain.com        | `http://caddy:80`            | Keeps Caddy auth    |
 
 **Notes:**
 - ¹ Dify and Supabase use external compose files from adjacent directories
-- ² Welcome Page is served by Caddy as static content; tunnel proxies through Caddy
+- ² Welcome Page is served by Caddy as static content; tunnel proxies through Caddy. With `WELCOME_2FA=true` also add `auth.yourdomain.com` → `http://authelia:9091`
 
 **⚠️ Security Warning:**
 - Services marked **"Loses Caddy auth"** have basic authentication via Caddy that is bypassed by the tunnel. Use [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/applications/) or keep them internal.

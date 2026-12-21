@@ -42,6 +42,11 @@ if is_profile_active "open-webui" && [[ -z "${WEBUI_SECRET_KEY:-}" ]]; then
     exit 1
 fi
 
+if ! AUTHELIA_PROBLEM="$(check_authelia_env)"; then
+    log_error "${AUTHELIA_PROBLEM} Nothing was stopped."
+    exit 1
+fi
+
 # Keep the Supabase API gateway bound to loopback (issue #108). restart.sh runs
 # neither 03_generate_secrets.sh nor prepare_supabase_env(), so the documented
 # 'git pull' + 'make restart' path needs this explicitly.

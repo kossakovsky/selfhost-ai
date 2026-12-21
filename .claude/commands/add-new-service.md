@@ -26,11 +26,7 @@ Add service block in `services:` section (maintain alphabetical order):
     container_name: $ARGUMENTS
     profiles: ["$ARGUMENTS"]
     restart: unless-stopped
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "1m"
-        max-file: "1"
+    logging: *default-logging
     environment:
       # Service-specific env vars
       SOME_VAR: "${SOME_VAR:-default}"
@@ -51,11 +47,13 @@ Add to `caddy` service `environment:` section (if externally accessible):
   caddy:
     environment:
       # ... existing vars ...
-      ${SERVICE_NAME_UPPER}_HOSTNAME: "${${SERVICE_NAME_UPPER}_HOSTNAME}"
+      ${SERVICE_NAME_UPPER}_HOSTNAME: "${${SERVICE_NAME_UPPER}_HOSTNAME:-$ARGUMENTS.localhost}"
       # If using basic auth:
       ${SERVICE_NAME_UPPER}_USERNAME: "${${SERVICE_NAME_UPPER}_USERNAME}"
       ${SERVICE_NAME_UPPER}_PASSWORD_HASH: "${${SERVICE_NAME_UPPER}_PASSWORD_HASH}"
 ```
+
+**CRITICAL:** keep the `.localhost` default. `git pull` + `make restart` does not add new `.env` variables; an empty hostname is a Caddyfile parse error and takes HTTPS down for every service.
 
 ### 1.3 Named Volume (if persistent storage needed)
 
@@ -94,11 +92,7 @@ If service requires its own PostgreSQL database, add it to `scripts/databases.sh
 ```bash
 # List of databases to create (add new services here)
 INIT_DB_DATABASES=(
-    "langfuse"
-    "lightrag"
-    "nocodb"
-    "postiz"
-    "waha"
+    # ... existing ...
     "new_data_base_name"  # Add your service here
 )
 ```
@@ -234,11 +228,14 @@ Example: Ollama (ollama-cpu, ollama-gpu, ollama-gpu-amd)
 
 **File:** `Caddyfile`
 
+Every site block starts with `import service_tls`; without it custom certificates (`make setup-tls`) do not apply.
+
 ### 2.1 Basic Reverse Proxy
 
 ```caddyfile
 # $ARGUMENTS
 {$${SERVICE_NAME_UPPER}_HOSTNAME} {
+    import service_tls
     reverse_proxy $ARGUMENTS:<PORT>
 }
 ```
@@ -247,6 +244,7 @@ Example: Ollama (ollama-cpu, ollama-gpu, ollama-gpu-amd)
 
 ```caddyfile
 {$${SERVICE_NAME_UPPER}_HOSTNAME} {
+    import service_tls
     basic_auth {
         {$${SERVICE_NAME_UPPER}_USERNAME} {$${SERVICE_NAME_UPPER}_PASSWORD_HASH}
     }
@@ -258,6 +256,7 @@ Example: Ollama (ollama-cpu, ollama-gpu, ollama-gpu-amd)
 
 ```caddyfile
 {$${SERVICE_NAME_UPPER}_HOSTNAME} {
+    import service_tls
     @protected not remote_ip 127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10
 
     basic_auth @protected {
@@ -272,6 +271,7 @@ Example: Ollama (ollama-cpu, ollama-gpu, ollama-gpu-amd)
 ```caddyfile
 # Example: Neo4j Bolt Protocol on port 7687
 https://{$${SERVICE_NAME_UPPER}_HOSTNAME}:7687 {
+    import service_tls
     reverse_proxy $ARGUMENTS:7687
 }
 ```
@@ -281,6 +281,7 @@ Note: Never add a non-standard port to Caddy's `ports:` in docker-compose.yml - 
 
 ```caddyfile
 {$${SERVICE_NAME_UPPER}_HOSTNAME} {
+    import service_tls
     basic_auth {
         {$${SERVICE_NAME_UPPER}_USERNAME} {$${SERVICE_NAME_UPPER}_PASSWORD_HASH}
     }
@@ -297,6 +298,16 @@ For every new Caddy site block, add the profile and hostname variable to `DNS_PR
 ```bash
     "$ARGUMENTS ${SERVICE_NAME_UPPER}_HOSTNAME"
 ```
+
+### 2.7 Two-Factor Login (optional)
+
+If the service is an admin UI without its own 2FA, let the Authelia gate protect it (see "Authelia 2FA gate" in `CLAUDE.md`). Services whose API or public links are used from outside get `OFF` as default, or are left out.
+
+- `Caddyfile`: `import authelia_{$${SERVICE_NAME_UPPER}_2FA:false}` in every site block of the host
+- `docker-compose.yml`: `${SERVICE_NAME_UPPER}_2FA: "${${SERVICE_NAME_UPPER}_2FA:-false}"` in the caddy `environment:`
+- `scripts/utils.sh`: a line in `AUTHELIA_SERVICES`
+- `.env.example`: `${SERVICE_NAME_UPPER}_2FA=` in the Authelia section
+- `docs/authelia.md`: the table of protected services
 
 ---
 
@@ -346,16 +357,15 @@ Add password/secret generation:
 ["${SERVICE_NAME_UPPER}_PASSWORD"]="password:32"
 ```
 
-Available types:
-- `password:32` - 32-char alphanumeric password
-- `api_key:32` - Prefixed API key (sk_...)
-- `base64:64` - Base64 encoded secret
-- `jwt` - JWT secret
-- `hex:32` - Hex string
+Available types (any other type is not generated and breaks the `.env` line):
+- `password:32` / `alphanum:32` - 32-char alphanumeric string
+- `secret:64` / `base64:64` - base64 string, 64 chars
+- `hex:32` - hex string, 32 chars
+- `fixed:value` - the literal value
 
 ### 4.2 EMAIL_VARS Array (Configuration section at the top)
 
-If username should default to installer's email:
+If the username is the installer's email (every run sets it to that again):
 
 ```bash
 EMAIL_VARS=(
@@ -383,7 +393,7 @@ This automatically:
 
 **File:** `scripts/04_wizard.sh`
 
-### 5.1 Basic Addition (~line 40)
+### 5.1 Basic Addition
 
 Add to `base_services_data` array:
 
@@ -396,27 +406,17 @@ Add to `base_services_data` array:
 For services requiring extra input (like GOST asking for upstream proxy):
 
 ```bash
-# After profile selection, add custom dialog
-if [[ " ${selected_profiles[*]} " =~ " $ARGUMENTS " ]]; then
-    CUSTOM_VALUE=$(whiptail --inputbox "Enter value for $ARGUMENTS:" 10 60 "" 3>&1 1>&2 2>&3)
-    # Save to .env or use later
+if printf '%s\n' "${selected_profiles[@]}" | grep -qx "$ARGUMENTS"; then
+    CUSTOM_VALUE=$(wt_input "${SERVICE_NAME_TITLE}" "Enter value for $ARGUMENTS:" "$(read_env_var "${SERVICE_NAME_UPPER}_VALUE")") || true
+    write_env_var "${SERVICE_NAME_UPPER}_VALUE" "${CUSTOM_VALUE}"
 fi
 ```
 
-See GOST implementation (~lines 206-242) as example.
+See the "If Gost was selected" block as example.
 
-### 5.3 Mutually Exclusive Services
+### 5.3 Dependent and Mutually Exclusive Services
 
-For services that conflict (like Dify and Supabase):
-
-```bash
-# Remove conflicting service from selection
-if [[ " ${selected_profiles[*]} " =~ " $ARGUMENTS " ]]; then
-    selected_profiles=("${selected_profiles[@]/conflicting-service}")
-fi
-```
-
-See Dify/Supabase exclusion (~lines 139-156) as example.
+See the "Enforce mutual exclusivity between Dify and Supabase" block for services that conflict, and the "Open Terminal is driven from Open WebUI" block for a service that needs another one.
 
 ---
 
@@ -436,7 +436,7 @@ if is_profile_active "$ARGUMENTS"; then
 
     # Example: Handle mutual exclusion
     if is_profile_active "conflicting-service"; then
-        log_warn "$ARGUMENTS and conflicting-service cannot run together"
+        log_warning "$ARGUMENTS and conflicting-service cannot run together"
         # Remove conflicting profile from COMPOSE_PROFILES
     fi
 fi
@@ -526,11 +526,12 @@ If service requires initial configuration:
 
 ```bash
 if is_profile_active "$ARGUMENTS"; then
-    QUICK_START_ARRAY+=("    \"$ARGUMENTS\": {
+    QUICK_START_ARRAY+=("    {
+      \"step\": ${STEP_NUM},
       \"title\": \"Configure ${SERVICE_NAME_TITLE}\",
-      \"description\": \"Complete initial setup\",
-      \"action\": \"Visit https://\${${SERVICE_NAME_UPPER}_HOSTNAME} to configure\"
+      \"description\": \"Complete initial setup\"
     }")
+    ((STEP_NUM++))
 fi
 ```
 
@@ -559,7 +560,7 @@ Use for:
 
 **File:** `welcome/app.js`
 
-Add to `SERVICE_METADATA` object (~line 145):
+Add to the `SERVICE_METADATA` object:
 
 ```javascript
 '$ARGUMENTS': {
@@ -576,7 +577,7 @@ Add to `SERVICE_METADATA` object (~line 145):
 
 | Category     | Description         | Examples                                      |
 | ------------ | ------------------- | --------------------------------------------- |
-| `ai`         | AI/ML services      | Flowise, LangChain, Ollama, LightRAG          |
+| `ai`         | AI/ML services      | Flowise, Open WebUI, Ollama, LightRAG          |
 | `database`   | Data storage        | PostgreSQL, Qdrant, Weaviate, Neo4j           |
 | `monitoring` | Observability       | Prometheus, Grafana, Langfuse                 |
 | `tools`      | Utilities           | Gotenberg, Docling, LibreTranslate, PaddleOCR |
@@ -611,17 +612,23 @@ Long setup notes do not go into README. Put them in `docs/$ARGUMENTS.md`, link i
 
 ---
 
+### 8.3 Cloudflare Tunnel (if it has a Caddy block)
+
+Add a row to the public hostnames table in `cloudflare-instructions.md`. With basic auth in Caddy its auth note is `⚠️ Loses Caddy auth`.
+
+---
+
 ## STEP 9: CHANGELOG.md
 
 **File:** `CHANGELOG.md`
 
-Add under the current month's `## [Month Year]` → `### Added` section (e.g., `## [December 2025]`):
+Add under `## [Unreleased]` → `### Added` (create the section if it is missing):
 
 ```markdown
 - **${SERVICE_NAME_TITLE}** - <Brief description of what it provides>
 ```
 
-If no `### Added` section exists for the current month, create one.
+A new service is a MINOR version bump. The release moves the entry to `## [X.Y.0] - <date>` and sets `VERSION`, see "Versioning" in `CLAUDE.md`.
 
 ---
 
@@ -633,7 +640,8 @@ If service image should be tracked for updates:
 
 ```bash
 if is_profile_active "$ARGUMENTS"; then
-    check_image_update "<org>/<image>" "${SERVICE_NAME_UPPER}"
+    log_subheader "${SERVICE_NAME_TITLE}"
+    check_image_update "$ARGUMENTS" "<org>/<image>:<tag>"
 fi
 ```
 
@@ -641,7 +649,7 @@ fi
 
 ## STEP 11: External Compose Files (for complex services like Supabase/Dify)
 
-**Files:** `scripts/utils.sh`, `scripts/restart.sh`, `scripts/apply_update.sh`, `start_services.py`
+**Files:** `scripts/utils.sh`, `scripts/restart.sh`, `start_services.py`
 
 For services with their own external docker-compose files (cloned from upstream repos):
 
@@ -652,7 +660,7 @@ For services with their own external docker-compose files (cloned from upstream 
 # Usage: path=$(get_${SERVICE_SLUG_UNDERSCORE}_compose) && COMPOSE_FILES+=("-f" "$path")
 get_${SERVICE_SLUG_UNDERSCORE}_compose() {
     local compose_file="$PROJECT_ROOT/$ARGUMENTS/docker/docker-compose.yml"
-    if [ -f "$compose_file" ] && is_profile_active "$ARGUMENTS"; then
+    if [[ -f "${compose_file}" ]] && is_profile_active "$ARGUMENTS"; then
         echo "$compose_file"
         return 0
     fi
@@ -672,6 +680,8 @@ build_compose_files_array() {
 }
 ```
 
+`apply_update.sh` uses this array. `restart.sh` starts external stacks itself: add a block next to the Supabase and Dify ones.
+
 ### 11.3 Add to start_services.py
 
 Add functions similar to Supabase/Dify:
@@ -679,9 +689,9 @@ Add functions similar to Supabase/Dify:
 - `clone_${SERVICE_SLUG_UNDERSCORE}_repo()` - Clone upstream repo with sparse checkout
 - `prepare_${SERVICE_SLUG_UNDERSCORE}_env()` - Copy/transform .env file
 - `start_${SERVICE_SLUG_UNDERSCORE}()` - Start services if enabled
-- Update `stop_all_services()` - Include compose file in down command (by file existence, not profile)
+- Update `stop_existing_containers()` - Include compose file in down command (by file existence, not profile)
 
-**Important:** `stop_all_services()` checks file existence only (not profile) to ensure cleanup when profile is removed.
+**Important:** `stop_existing_containers()` checks file existence only (not profile) to ensure cleanup when profile is removed.
 
 Most services don't need this - only use for services that maintain their own docker-compose.yml upstream.
 
@@ -692,15 +702,8 @@ Most services don't need this - only use for services that maintain their own do
 After all changes, validate:
 
 ```bash
-# Docker Compose syntax
-docker compose -p localai config --quiet
-
-# Bash script syntax
-bash -n scripts/03_generate_secrets.sh
-bash -n scripts/04_wizard.sh
-bash -n scripts/generate_welcome_page.sh
-bash -n scripts/05_configure_services.sh
-bash -n scripts/07_final_report.sh
+make lint   # bash -n and ShellCheck over all scripts
+make test   # docker compose config
 ```
 
 ---
@@ -709,17 +712,18 @@ bash -n scripts/07_final_report.sh
 
 ### Core (REQUIRED)
 - [ ] `docker-compose.yml`: service with `profiles`, `container_name`, `logging`
-- [ ] `docker-compose.yml`: caddy environment vars (if external)
-- [ ] `Caddyfile`: reverse proxy block (if external)
+- [ ] `docker-compose.yml`: caddy environment vars, hostname with a `.localhost` default (if external)
+- [ ] `Caddyfile`: reverse proxy block with `import service_tls` (if external)
 - [ ] `scripts/doctor.sh`: `DNS_PROFILE_HOSTNAMES` entry (if it has a Caddy site block)
 - [ ] `.env.example`: hostname added
 - [ ] `.env.example`: service added to `GOST_NO_PROXY` (ALL internal services must be listed)
-- [ ] `scripts/03_generate_secrets.sh`: password in `VARS_TO_GENERATE`
+- [ ] `scripts/03_generate_secrets.sh`: password in `VARS_TO_GENERATE` (if it has a secret)
 - [ ] `scripts/04_wizard.sh`: service in `base_services_data`
 - [ ] `scripts/generate_welcome_page.sh`: `SERVICES_ARRAY` entry
 - [ ] `welcome/app.js`: `SERVICE_METADATA` entry
 - [ ] `README.md`: row added to the matching "What's Included" table
 - [ ] `CHANGELOG.md`: entry added
+- [ ] `cloudflare-instructions.md`: hostname row (if external)
 
 ### If Basic Auth
 - [ ] `.env.example`: USERNAME, PASSWORD, PASSWORD_HASH vars
@@ -727,6 +731,9 @@ bash -n scripts/07_final_report.sh
 - [ ] `scripts/03_generate_secrets.sh`: service in `SERVICES_NEEDING_HASH`
 - [ ] `Caddyfile`: `basic_auth` block
 - [ ] `docker-compose.yml`: USERNAME and PASSWORD_HASH passed to caddy
+
+### If Admin UI Without Its Own 2FA
+- [ ] Authelia gate wired (section 2.7)
 
 ### If Outbound Proxy (AI API calls)
 - [ ] `docker-compose.yml`: `<<: *proxy-env` in environment
@@ -756,4 +763,4 @@ bash -n scripts/07_final_report.sh
 - [ ] `scripts/utils.sh`: `get_*_compose()` function added
 - [ ] `scripts/utils.sh`: `build_compose_files_array()` updated
 - [ ] `start_services.py`: `is_*_enabled()`, `clone_*_repo()`, `prepare_*_env()`, `start_*()` functions
-- [ ] `start_services.py`: `stop_all_services()` includes compose file (by existence, not profile)
+- [ ] `start_services.py`: `stop_existing_containers()` includes compose file (by existence, not profile)

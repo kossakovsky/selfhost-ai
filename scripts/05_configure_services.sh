@@ -12,6 +12,7 @@
 #   - Privileged fallback for the n8n Assistant sandbox runner when Sysbox
 #     cannot be installed (n8n-sandbox profile)
 #   - OpenClaw Telegram bot token and OpenRouter API key (if openclaw profile is active)
+#   - Services to put behind 2FA (if authelia profile is active)
 #   - Cloudflare Tunnel token (if cloudflare-tunnel profile is active)
 #
 # Also handles:
@@ -414,6 +415,111 @@ else
     if [[ -n "${openclaw_prev_user}" ]] && [[ "${openclaw_prev_user}" != "${openclaw_user}" ]]; then
         openclaw_unauthorize "${openclaw_prev_user}"
     fi
+fi
+
+
+# ----------------------------------------------------------------
+# Authelia (authelia profile): first user and the services behind 2FA
+# ----------------------------------------------------------------
+if is_profile_active "authelia"; then
+    log_subheader "Authelia 2FA"
+    AUTHELIA_DOMAIN="$(read_env_var USER_DOMAIN_NAME)"
+    AUTHELIA_PORTAL="$(read_env_var AUTHELIA_HOSTNAME)"
+
+    # One session cookie serves the whole domain; a host outside it cannot log in
+    in_authelia_domain() {
+        [[ "${1,,}" == "${AUTHELIA_DOMAIN,,}" || "${1,,}" == *".${AUTHELIA_DOMAIN,,}" ]]
+    }
+    if ! in_authelia_domain "${AUTHELIA_PORTAL}"; then
+        log_error "AUTHELIA_HOSTNAME=${AUTHELIA_PORTAL} must be a subdomain of ${AUTHELIA_DOMAIN} (USER_DOMAIN_NAME). Fix it in .env and re-run."
+        exit 1
+    fi
+
+    # Created once: later runs must not drop users added by hand
+    AUTHELIA_USERS_FILE="${PROJECT_ROOT}/authelia/users_database.yml"
+    if [[ ! -s "${AUTHELIA_USERS_FILE}" ]]; then
+        authelia_user="$(read_env_var AUTHELIA_USERNAME)"
+        authelia_user="${authelia_user:-$(read_env_var LETSENCRYPT_EMAIL)}"
+        authelia_hash="$(generate_bcrypt_hash "$(read_env_var AUTHELIA_PASSWORD || true)")" || authelia_hash=""
+        if [[ -z "${authelia_user}" || -z "${authelia_hash}" ]]; then
+            log_error "Could not create the Authelia user: AUTHELIA_PASSWORD is empty in .env, or hashing it in Docker failed (see above)."
+            exit 1
+        fi
+        authelia_email="$(read_env_var LETSENCRYPT_EMAIL)"
+        (umask 077 && cat > "${AUTHELIA_USERS_FILE}" <<EOF
+# Authelia users. Add your own here, see docs/authelia.md; updates keep this file.
+---
+users:
+  '${authelia_user//\'/\'\'}':
+    displayname: 'Admin'
+    password: '${authelia_hash}'
+    email: '${authelia_email//\'/\'\'}'
+EOF
+        )
+        write_env_var "AUTHELIA_USERNAME" "${authelia_user}"
+        log_success "Created the Authelia user ${authelia_user}."
+    fi
+
+    authelia_items=()
+    for entry in "${AUTHELIA_SERVICES[@]}"; do
+        IFS='|' read -r name profile default label <<< "${entry}"
+        current="$(read_env_var "${name}_2FA")"
+        host="$(read_env_var "${name}_HOSTNAME")"
+        # Stop rather than drop a protection the user asked for
+        if [[ ! "${current:-false}" =~ ^(true|false)$ ]]; then
+            log_error "${name}_2FA='${current}' in .env must be true or false. Fix it and re-run."
+            exit 1
+        fi
+        if [[ "${current}" == "true" ]] && ! in_authelia_domain "${host}"; then
+            log_error "${name}_2FA=true, but ${name}_HOSTNAME=${host} is not under ${AUTHELIA_DOMAIN} (USER_DOMAIN_NAME), so Authelia cannot protect it. Fix the hostname in .env or set ${name}_2FA=false."
+            exit 1
+        fi
+        [[ -z "${profile}" ]] || is_profile_active "${profile}" || continue
+        if ! in_authelia_domain "${host}"; then
+            log_warning "${host} is not under ${AUTHELIA_DOMAIN}, so it cannot be put behind 2FA."
+            continue
+        fi
+        case "${current}" in
+            true) state="ON" ;;
+            false) state="OFF" ;;
+            *) state="${default}" ;;
+        esac
+        authelia_items+=("${name}" "${label}" "${state}")
+    done
+
+    if [[ ${#authelia_items[@]} -gt 0 ]]; then
+        require_whiptail
+        if authelia_choices=$(wt_checklist "Services behind 2FA" \
+            "Selected services ask for an Authelia login with a one-time code first. Access inside Docker (e.g. from n8n) does not change." \
+            "${authelia_items[@]}"); then
+            for ((i = 0; i < ${#authelia_items[@]}; i += 3)); do
+                name="${authelia_items[i]}"
+                if [[ " ${authelia_choices//\"/} " == *" ${name} "* ]]; then
+                    write_env_var "${name}_2FA" "true"
+                else
+                    write_env_var "${name}_2FA" "false"
+                fi
+            done
+        else
+            log_warning "Selection cancelled: the <SERVICE>_2FA settings in .env were not changed. Services without <SERVICE>_2FA=true are NOT behind 2FA."
+        fi
+    fi
+    write_env_var "AUTHELIA_ENABLED" "true"
+
+    if is_profile_active "cloudflare-tunnel"; then
+        log_warning "Cloudflare Tunnel routes that point straight at a container (e.g. http://portainer:9000) skip Caddy and this 2FA. Protect those with Cloudflare Access, see docs/authelia.md."
+    fi
+else
+    # A switch left on would send its service to a portal that does not run
+    write_env_var "AUTHELIA_ENABLED" "false"
+    for name in "${AUTHELIA_SERVICES[@]%%|*}"; do
+        current="$(read_env_var "${name}_2FA")"
+        if [[ "${current:-false}" != "false" ]]; then
+            # Empty, not false: the checklist offers its defaults when Authelia is back
+            write_env_var "${name}_2FA" ""
+            log_warning "Authelia is not selected: ${name} is no longer behind 2FA."
+        fi
+    done
 fi
 
 
