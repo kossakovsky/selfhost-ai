@@ -236,6 +236,14 @@
             category: 'monitoring',
             docsUrl: 'https://prometheus.io/docs'
         },
+        'authelia': {
+            name: 'Authelia',
+            description: '2FA Login Portal',
+            icon: 'AU',
+            color: 'bg-[#113155]',
+            category: 'infra',
+            docsUrl: 'https://www.authelia.com'
+        },
         'portainer': {
             name: 'Portainer',
             description: 'Docker Management UI',

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-21
+
+### Added
+- **Authelia** - Optional two-factor login portal (password plus TOTP or a passkey) in front of services that have no 2FA of their own. Select **Authelia** in the wizard, then choose what to protect: Portainer, Grafana, Prometheus, the Welcome page, OpenClaw and Temporal UI are preselected; Dify, NocoDB, Langfuse and Appsmith can be added, but then their API and public links stop working from outside. Requests inside the Docker network are not affected, and existing basic auth stays as a first step. One login covers every protected service on the domain. `make doctor` checks that each protected host really asks for 2FA. Off by default: without the `authelia` profile Caddy's effective configuration is the same as in 1.18.4. Cloudflare Tunnel routes that point straight at a container skip Caddy and therefore the portal. See `docs/authelia.md` (issue #153).
+
 ## [1.18.4] - 2026-12-19
 
 ### Fixed

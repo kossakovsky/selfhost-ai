@@ -44,6 +44,16 @@ if is_profile_active "appsmith"; then
     }")
 fi
 
+# Authelia (no password here: this page can itself be behind the portal)
+if is_profile_active "authelia"; then
+    SERVICES_ARRAY+=("    \"authelia\": {
+      \"hostname\": \"$(json_escape "${AUTHELIA_HOSTNAME}")\",
+      \"credentials\": {
+        \"note\": \"Login: AUTHELIA_USERNAME / AUTHELIA_PASSWORD in .env\"
+      }
+    }")
+fi
+
 # n8n
 if is_profile_active "n8n"; then
     N8N_WORKER_COUNT_VAL="${N8N_WORKER_COUNT:-1}"
@@ -441,7 +451,7 @@ if is_profile_active "open-terminal"; then
     }")
 fi
 
-# OpenClaw (basic auth is the only login; trusted-proxy mode)
+# OpenClaw (basic auth is the only login it sees; trusted-proxy mode)
 if is_profile_active "openclaw"; then
     openclaw_model_hint="Pick a model in Settings > Models > Defaults for all agents."
     if [[ -n "${OPENCLAW_OPENROUTER_API_KEY:-}" ]]; then
@@ -663,6 +673,16 @@ if is_profile_active "openclaw"; then
       \"step\": ${STEP_NUM},
       \"title\": \"Set up OpenClaw\",
       \"description\": \"Log in and pick a model in Settings > Models > Defaults for all agents\"
+    }")
+    ((STEP_NUM++))
+fi
+
+# The portal asks for an identity code that is only in a file on the server
+if is_profile_active "authelia"; then
+    QUICK_START_ARRAY+=("    {
+      \"step\": ${STEP_NUM},
+      \"title\": \"Set up two-factor login\",
+      \"description\": \"Log into Authelia and register your authenticator app; the identity code is in: docker exec authelia cat /config/notification.txt\"
     }")
     ((STEP_NUM++))
 fi

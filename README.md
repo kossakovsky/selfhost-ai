@@ -24,7 +24,8 @@ The wizard does the rest; see [Installation](#installation) for what it asks.
 - **ChatGPT alternative**: Open WebUI for local and API models, with an optional code-execution sandbox
 - **Workflow automation**: n8n with 400+ integrations, queue mode with scalable workers, an MCP server for AI IDEs, and 300+ optional community workflows
 - **AI agents and RAG**: OpenClaw (with Telegram), Flowise, Keelflow, Dify, Letta, LightRAG, RAGFlow, Qdrant, Weaviate
-- **Automatic HTTPS**: Caddy reverse proxy with Let's Encrypt; services are reached only through Caddy (see [security notes](docs/security.md) for Supabase's ports); optional Cloudflare Tunnel
+- **Automatic HTTPS**: Caddy reverse proxy with Let's Encrypt; services are reached only through Caddy (see [security notes](docs/security.md) for the extra ports of Supabase, Dify and Neo4j); optional Cloudflare Tunnel
+- **Optional two-factor login**: Authelia in front of Portainer, Grafana, OpenClaw and other admin pages ([guide](docs/authelia.md))
 - **Built-in monitoring**: Grafana and Prometheus with an n8n workflow dashboard and ready-made alerts
 - **Production ready**: health checks, service dependencies, `make doctor` diagnostics, and updates that preserve your settings
 - **Free and open source**: Apache 2.0, no vendor lock-in
@@ -52,7 +53,7 @@ The wizard does the rest; see [Installation](#installation) for what it asks.
 | [n8n](https://n8n.io/) | Workflow automation with 400+ integrations and AI nodes, in queue mode with workers ([guide](docs/n8n.md)) | `n8n.` |
 | [n8n-MCP](https://github.com/czlonkowski/n8n-mcp) | MCP server that gives Claude Code, Cursor, Windsurf and VS Code n8n node docs and workflow tools | `n8n-mcp.` |
 | [n8n Assistant sandbox](https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-n8n-assistant) | Code-execution sandbox for n8n's AI Assistant and Agents, isolated with Sysbox, or privileged if you accept that ([guide](docs/n8n-assistant-sandbox.md)) | internal |
-| [Postiz](https://postiz.com/) | Social media scheduling and publishing | `postiz.` |
+| [Postiz](https://postiz.com/) | Social media scheduling and publishing (with the Temporal workflow UI) | `postiz.`, `temporal.` |
 | [WAHA](https://waha.devlike.pro/) | WhatsApp HTTP API (WEBJS, NOWEB and GOWS engines) | `waha.` |
 | Python Runner | Runs your own Python code from `python-runner/` (`main.py`, `requirements.txt`, installed on every start) on the internal network | internal |
 
@@ -101,7 +102,8 @@ The wizard does the rest; see [Installation](#installation) for what it asks.
 | [Grafana](https://grafana.com/) + [Prometheus](https://prometheus.io/) | System and n8n workflow dashboards and alerts (with cAdvisor and node-exporter) | `grafana.`, `prometheus.` |
 | [Langfuse](https://langfuse.com/) | LLM observability, tracing and evals | `langfuse.` |
 | [Uptime Kuma](https://github.com/louislam/uptime-kuma) | Uptime monitoring with notifications | `uptime-kuma.` |
-| [Portainer](https://www.portainer.io/) | Docker management UI (behind basic auth; create the Portainer admin on first login) | `portainer.` |
+| [Authelia](https://www.authelia.com) | Two-factor login portal in front of Portainer, Grafana, the Welcome page and others ([guide](docs/authelia.md)) | `auth.` |
+| [Portainer](https://www.portainer.io/) | Docker management UI (create the Portainer admin on first login) | `portainer.` |
 | [Databasus](https://github.com/databasus/databasus) | Database backups and monitoring | `databasus.` |
 | [Gost](https://github.com/go-gost/gost) | Outbound HTTP/HTTPS proxy for AI services | internal |
 | [Cloudflare Tunnel](cloudflare-instructions.md) | Zero-trust access without open ports | — |
@@ -132,7 +134,7 @@ The installer updates the system, configures the firewall and brute-force protec
 4. An optional **OpenAI API key** (used by Supabase AI and Crawl4AI).
 5. If n8n is selected: whether to **import ~300 community n8n workflows** (takes 20-30 minutes) and the **number of n8n workers** (each gets its own task runner).
 
-At the end it prints the Welcome Page URL and login (**save them**). The Welcome dashboard at `welcome.yourdomain.com` lists every service's URL and credentials.
+At the end it prints the Welcome Page URL and login (**save them**). The Welcome dashboard at `welcome.yourdomain.com` lists every service's URL and credentials, except the Authelia password, which is only printed here.
 
 ## Upgrading
 
@@ -145,7 +147,7 @@ make git-pull   # for forks: merge from upstream instead of resetting
 
 - **Custom Caddy sites**: `caddy-addon/site-*.conf` (see [caddy-addon/README.md](caddy-addon/README.md))
 - **Compose overrides**: a `docker-compose.override.yml` in the project root; it takes the highest precedence
-- **Settings**: values in `.env` are kept (except `GOST_NO_PROXY`, which is regenerated to cover new services)
+- **Settings**: values in `.env` are kept (except `GOST_NO_PROXY`, which is regenerated to cover new services, and the basic-auth usernames, which are set to your email again)
 
 ## Commands
 
@@ -178,6 +180,7 @@ Run `make help` for the full list.
 - [Keelflow: Moving from Flowise](docs/keelflow.md)
 - [Ollama on multi-GPU hosts](docs/ollama-multi-gpu.md)
 - [Open WebUI: SQLite or PostgreSQL](docs/open-webui-postgres.md)
+- [Authelia: two-factor login for Portainer, Grafana and others](docs/authelia.md)
 - [Security notes: published ports and the firewall](docs/security.md)
 - [Cloudflare Tunnel](cloudflare-instructions.md)
 - [Caddy add-ons](caddy-addon/README.md)

@@ -108,6 +108,10 @@ if [[ -f "${ENV_FILE}" ]]; then
         fi
     fi
 
+    if ! AUTHELIA_PROBLEM="$(check_authelia_env)"; then
+        count_error "${AUTHELIA_PROBLEM}"
+    fi
+
 else
     count_error ".env file not found at ${ENV_FILE}"
     print_info "Run 'make install' to set up the environment."
@@ -313,6 +317,7 @@ check_dns() {
 # checked unconditionally below). Add new services here too.
 DNS_PROFILE_HOSTNAMES=(
     "appsmith APPSMITH_HOSTNAME"
+    "authelia AUTHELIA_HOSTNAME"
     "comfyui-amd COMFYUI_HOSTNAME"
     "comfyui-cpu COMFYUI_HOSTNAME"
     "comfyui-nvidia COMFYUI_HOSTNAME"
@@ -422,6 +427,50 @@ if { docker ps --format '{{.Names}}' 2>/dev/null || true; } | grep -q "caddy"; t
             fi
         fi
     fi
+
+    # Ask for every protected host without a session: only a redirect to the
+    # Authelia portal proves that 2FA is in front of it. Basic auth answers
+    # first, so its credentials are sent too (on stdin, not in the process list).
+    if is_profile_active "authelia" && [[ -n "${AUTHELIA_HOSTNAME}" ]] && [[ "${AUTHELIA_HOSTNAME}" != *"yourdomain.com" ]]; then
+        # check_2fa HOST NAME "route" [curl options]
+        check_2fa() {
+            local host="$1" toggle="$2_2FA" user="$2_USERNAME" password="$2_PASSWORD" via="$3" code redirect
+            shift 3
+            read -r code redirect <<< "$(printf 'user = "%s:%s"\n' "${!user}" "${!password}" \
+                | curl -s -K - -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 "$@" "https://${host}/" || true)"
+            case "${code} ${redirect}" in
+                30?" https://${AUTHELIA_HOSTNAME,,}/"*) count_ok "${host} asks for 2FA (${via})" ;;
+                30?" https://"*".cloudflareaccess.com/"*) count_ok "${host} is behind Cloudflare Access (${via})" ;;
+                "000 "*) count_warning "No answer from ${host} (${via}) - 2FA not checked" ;;
+                5??" "*) count_error "${host} answers HTTP ${code} (${via}) - is Authelia running? See 'make logs s=authelia'" ;;
+                *)
+                    if [[ "${code}" == "401" && -n "${!user}" ]]; then
+                        count_warning "${host} rejected the basic auth credentials from .env (${via}) - 2FA not checked"
+                    elif [[ "${code}" == "403" && "${via}" == "public address" ]]; then
+                        count_warning "${host} answers HTTP 403 (${via}), possibly a Cloudflare rule - 2FA not checked"
+                    else
+                        count_error "${host} is NOT behind 2FA although ${toggle}=true (HTTP ${code:-none}, ${via})"
+                    fi
+                    ;;
+            esac
+        }
+        AUTHELIA_PROTECTED=0
+        for entry in "${AUTHELIA_SERVICES[@]}"; do
+            IFS='|' read -r name profile _ _ <<< "${entry}"
+            toggle="${name}_2FA"
+            hostvar="${name}_HOSTNAME"
+            [[ "${!toggle}" == "true" ]] || continue
+            [[ -z "${profile}" ]] || is_profile_active "${profile}" || continue
+            AUTHELIA_PROTECTED=$((AUTHELIA_PROTECTED + 1))
+            check_2fa "${!hostvar}" "${name}" "via Caddy" -k --resolve "${!hostvar}:443:127.0.0.1"
+            # A tunnel route straight to the container skips Caddy and the gate. No -k
+            # here: the request carries the basic auth credentials over the internet.
+            is_profile_active "cloudflare-tunnel" && check_2fa "${!hostvar}" "${name}" "public address"
+        done
+        if [[ "${AUTHELIA_PROTECTED}" -eq 0 ]]; then
+            count_warning "Authelia is enabled but protects no service. Set <SERVICE>_2FA=true in .env and run 'make restart'."
+        fi
+    fi
 else
     count_warning "Caddy container is not running"
 fi
@@ -508,6 +557,7 @@ check_service() {
 check_service "postgres" "5432"
 check_service "redis" "6379"
 check_service "caddy" "80"
+check_service "authelia" "9091"
 
 if is_profile_active "n8n"; then
     check_service "n8n" "5678"

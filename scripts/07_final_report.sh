@@ -72,6 +72,40 @@ echo ""
 echo -e "  ${DIM}The Welcome Page shows all installed services with their${NC}"
 echo -e "  ${DIM}hostnames, credentials, and internal URLs.${NC}"
 
+# --- Authelia Section ---
+# The password is printed here and not on the Welcome page, which can itself be
+# behind this login
+if is_profile_active "authelia"; then
+    print_section "Two-Factor Login (Authelia)"
+    echo ""
+    print_credential "Portal" "https://${AUTHELIA_HOSTNAME:-<not_set>}"
+    print_credential "Username" "${AUTHELIA_USERNAME:-<not_set>}"
+    print_credential "Password" "${AUTHELIA_PASSWORD:-<not_set>} (initial)"
+    authelia_protected=""
+    for entry in "${AUTHELIA_SERVICES[@]}"; do
+        IFS='|' read -r name profile _ _ <<< "${entry}"
+        toggle="${name}_2FA"
+        hostvar="${name}_HOSTNAME"
+        [[ "${!toggle:-}" == "true" ]] || continue
+        [[ -z "${profile}" ]] || is_profile_active "${profile}" || continue
+        authelia_protected+=" ${!hostvar:-}"
+    done
+    if [[ -n "${authelia_protected}" ]]; then
+        print_credential "Protects" "${authelia_protected# }"
+        if is_profile_active "cloudflare-tunnel"; then
+            echo -e "  ${RED}Only through Caddy: a tunnel route straight to a container has NO 2FA.${NC}"
+            echo -e "  ${WHITE}Check with 'make doctor', see docs/authelia.md.${NC}"
+        fi
+        echo ""
+        echo -e "  ${WHITE}To register your authenticator app on the first login, the portal asks for an${NC}"
+        echo -e "  ${WHITE}identity code, which is written to a file on this server:${NC}"
+        echo -e "     ${CYAN}docker exec authelia cat /config/notification.txt${NC}"
+    else
+        echo ""
+        echo -e "  ${RED}NO service is behind 2FA.${NC} Set <SERVICE>_2FA=true in .env and run 'make restart'."
+    fi
+fi
+
 # --- Next Steps Section ---
 print_section "Next Steps"
 echo ""

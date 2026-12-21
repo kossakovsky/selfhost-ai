@@ -8,7 +8,7 @@
 #    user, never uid 1000; the volume copy lives under /var/lib/docker, which
 #    only root can enter.
 # 2. Enforces the gateway keys below with 'config set' as node: trusted-proxy
-#    auth (Caddy basic auth is the only login; Caddy passes the user in
+#    auth (Caddy basic auth is the only login OpenClaw sees; Caddy passes the user in
 #    X-Forwarded-User and new browsers are auto-approved), trusting only the
 #    private openclaw-proxy network that only caddy, openclaw and this container
 #    join; this container reads the subnet from its own interface. The subnet

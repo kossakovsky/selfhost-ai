@@ -101,6 +101,11 @@ if is_profile_active "monitoring"; then
     check_image_update "cadvisor" "gcr.io/cadvisor/cadvisor:latest"
 fi
 
+if is_profile_active "authelia"; then
+    log_subheader "Authelia"
+    check_image_update "authelia" "authelia/authelia:4.39"
+fi
+
 # Check other common services
 if is_profile_active "flowise"; then
     log_subheader "Flowise"

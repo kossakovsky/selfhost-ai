@@ -457,6 +457,51 @@ get_neo4j_compose() {
     return 1
 }
 
+# Services the Authelia gate can protect: "NAME|profile|default|description".
+# <NAME>_2FA in .env switches the gate, <NAME>_HOSTNAME is the protected host; an
+# empty profile means always active. Each NAME also needs an
+# 'import authelia_{$NAME_2FA:false}' line in the Caddyfile and <NAME>_2FA in the
+# caddy environment of docker-compose.yml.
+AUTHELIA_SERVICES=(
+    "PORTAINER|portainer|ON|Portainer"
+    "GRAFANA|monitoring|ON|Grafana"
+    "PROMETHEUS|monitoring|ON|Prometheus"
+    "WELCOME||ON|Welcome page (shows all credentials)"
+    "OPENCLAW|openclaw|ON|OpenClaw"
+    "TEMPORAL_UI|postiz|ON|Temporal UI"
+    "DIFY|dify|OFF|Dify (blocks external API and public apps)"
+    "NOCODB|nocodb|OFF|NocoDB (blocks external API and shared views)"
+    "LANGFUSE|langfuse|OFF|Langfuse (blocks external SDK and API)"
+    "APPSMITH|appsmith|OFF|Appsmith (blocks public apps)"
+)
+
+# Check the 2FA settings in .env (requires load_env). Prints the first problem and
+# returns 1. A value other than true/false stops Caddy, and with it HTTPS for every
+# service; a switch left on without Authelia makes its service answer 502.
+# Usage: problem=$(check_authelia_env) || log_error "$problem"
+check_authelia_env() {
+    local name
+    for name in AUTHELIA_ENABLED "${AUTHELIA_SERVICES[@]/%|*/_2FA}"; do
+        case "${!name:-false}" in
+            false) ;;
+            true)
+                if ! is_profile_active "authelia"; then
+                    echo "${name}=true in .env, but Authelia is not enabled. Run 'make update' and select it, or set ${name}=false."
+                    return 1
+                fi
+                ;;
+            *)
+                echo "${name}='${!name}' in .env must be true or false."
+                return 1
+                ;;
+        esac
+    done
+    if is_profile_active "authelia" && [[ "${AUTHELIA_ENABLED:-}" != "true" || ! -s "${PROJECT_ROOT}/authelia/users_database.yml" ]]; then
+        echo "The authelia profile is active, but Authelia is not set up. Run 'make update'."
+        return 1
+    fi
+}
+
 # Get Supabase compose file path if profile is active and file exists
 # Usage: path=$(get_supabase_compose) && COMPOSE_FILES+=("-f" "$path")
 get_supabase_compose() {

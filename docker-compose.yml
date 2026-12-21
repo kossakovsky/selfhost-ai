@@ -1,5 +1,6 @@
 volumes:
   appsmith_data:
+  authelia_data:
   caddy-config:
   caddy-data:
   comfyui_data:
@@ -244,6 +245,25 @@ services:
       retries: 5
       start_period: 120s
 
+  authelia:
+    image: authelia/authelia:4.39
+    container_name: authelia
+    profiles: ["authelia"]
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      X_AUTHELIA_CONFIG: "/etc/authelia/configuration.yml"
+      X_AUTHELIA_CONFIG_FILTERS: "template"
+      AUTHELIA_SESSION_SECRET: "${AUTHELIA_SESSION_SECRET:-}"
+      AUTHELIA_STORAGE_ENCRYPTION_KEY: "${AUTHELIA_STORAGE_ENCRYPTION_KEY:-}"
+      # Read by configuration.yml. Not named AUTHELIA_*: Authelia takes those for its own settings
+      DOMAIN: "${USER_DOMAIN_NAME:-}"
+      PORTAL_HOST: "${AUTHELIA_HOSTNAME:-}"
+    volumes:
+      - ./authelia:/etc/authelia:ro
+      - authelia_data:/config
+    # The image has its own healthcheck
+
   flowise:
     # Pinned: 3.1.4 crashes at startup with SQLite ("this.db.exec is not a
     # function") and runs as 'node', ignoring the /root/.flowise mount.
@@ -351,7 +371,7 @@ services:
 
   # ---------------------------------------------------------------------------
   # OpenClaw (profile "openclaw") - personal AI agent with the Control UI and a
-  # Telegram bot. The dashboard sits behind Caddy basic auth only: the gateway runs in
+  # Telegram bot. The dashboard sits behind Caddy basic auth: the gateway runs in
   # trusted-proxy mode, Caddy passes the basic-auth user in X-Forwarded-User over
   # the private openclaw-proxy network, and browsers are auto-approved, so there
   # is no second password and no device pairing screen. openclaw-init (see
@@ -767,6 +787,20 @@ services:
       - caddy-data:/data:rw
       - caddy-config:/config:rw
     environment:
+      # 2FA gate (docs/authelia.md). Keep the *_2FA list in sync with
+      # AUTHELIA_SERVICES in scripts/utils.sh.
+      AUTHELIA_ENABLED: "${AUTHELIA_ENABLED:-false}"
+      AUTHELIA_HOSTNAME: "${AUTHELIA_HOSTNAME:-auth.localhost}"
+      APPSMITH_2FA: "${APPSMITH_2FA:-false}"
+      DIFY_2FA: "${DIFY_2FA:-false}"
+      GRAFANA_2FA: "${GRAFANA_2FA:-false}"
+      LANGFUSE_2FA: "${LANGFUSE_2FA:-false}"
+      NOCODB_2FA: "${NOCODB_2FA:-false}"
+      OPENCLAW_2FA: "${OPENCLAW_2FA:-false}"
+      PORTAINER_2FA: "${PORTAINER_2FA:-false}"
+      PROMETHEUS_2FA: "${PROMETHEUS_2FA:-false}"
+      TEMPORAL_UI_2FA: "${TEMPORAL_UI_2FA:-false}"
+      WELCOME_2FA: "${WELCOME_2FA:-false}"
       APPSMITH_HOSTNAME: "${APPSMITH_HOSTNAME}"
       COMFYUI_HOSTNAME: "${COMFYUI_HOSTNAME}"
       COMFYUI_PASSWORD_HASH: "${COMFYUI_PASSWORD_HASH}"

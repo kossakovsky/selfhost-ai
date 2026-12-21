@@ -9,7 +9,7 @@ This is **Selfhost AI** (repository `selfhost-ai`, formerly `n8n-install`), a Do
 ### Core Architecture
 
 - **Profile-based service management**: Services are activated via Docker Compose profiles (e.g., `n8n`, `flowise`, `monitoring`). Profiles are stored in the `.env` file's `COMPOSE_PROFILES` variable.
-- **No exposed ports**: Services do NOT publish ports directly. All external HTTPS access is routed through Caddy reverse proxy on ports 80/443.
+- **No exposed ports**: Services do NOT publish ports directly. All external HTTPS access is routed through Caddy reverse proxy on ports 80/443. Exceptions: Neo4j Bolt and the upstream Supabase/Dify stacks, see `docs/security.md`.
 - **Shared secrets**: Core services (Postgres, Valkey (Redis-compatible, container named `redis` for backward compatibility), Caddy) are always included. Other services are optional and selected during installation.
 - **Queue-based n8n**: n8n runs in `queue` mode with Redis, Postgres, and dynamically scaled workers (`N8N_WORKER_COUNT`).
 
@@ -33,6 +33,7 @@ This is **Selfhost AI** (repository `selfhost-ai`, formerly `n8n-install`), a Do
 - `scripts/telemetry.sh`: Anonymous telemetry functions (Scarf integration)
 - `scripts/06_run_services.sh`: Starts Docker Compose stack
 - `scripts/07_final_report.sh`: Post-install credential summary
+- `scripts/generate_welcome_page.sh`: Generates `welcome/data.json` and `welcome/changelog.json` (called by 07)
 - `scripts/08_fix_permissions.sh`: Fixes file ownership for non-root access. Skips the container-written data directories under `supabase/docker/volumes` (`db/data`, `storage`) and `dify/docker/volumes` (default stack plus every optional vector store's data; `CONTAINER_OWNED_DIRS`; supabase/postgres cannot read its data as the host user) and, as a backstop, gives Supabase Postgres files back to the uid `supabase-db` reports
 - `scripts/generate_n8n_workers.sh`: Generates dynamic worker/runner compose file and the Prometheus n8n targets file
 - `scripts/generate_ollama_instances.sh`: Generates extra Ollama instances compose file (multi-GPU)
@@ -42,7 +43,7 @@ This is **Selfhost AI** (repository `selfhost-ai`, formerly `n8n-install`), a Do
 - `scripts/doctor.sh`: System diagnostics (DNS, SSL, containers, disk, memory)
 - `scripts/apply_update.sh`: Applies updates after git sync
 - `scripts/docker_cleanup.sh`: Removes unused Docker resources (used by `make clean`)
-- `scripts/import_workflows.sh`: Imports workflows from `n8n/backup/workflows/` into n8n (used by `make import`)
+- `scripts/import_workflows.sh`: Imports credentials and workflows from `n8n/backup/`; POSIX sh, runs inside the `n8n-import` container without `utils.sh` (used by `make import`)
 - `scripts/restart.sh`: Restarts services with proper compose file handling (used by `make restart`)
 - `scripts/setup_custom_tls.sh`: Configures custom TLS certificates (used by `make setup-tls`); supports `--remove` to revert to Let's Encrypt
 - `scripts/setup_sysbox.sh`: Installs Sysbox (`sysbox-runc`) for the n8n Assistant sandbox runner; called by `05_configure_services.sh` when the `n8n-sandbox` profile is active
@@ -65,9 +66,9 @@ This is **Selfhost AI** (repository `selfhost-ai`, formerly `n8n-install`), a Do
 7. `07_final_report.sh` - Display credentials and URLs
 8. `08_fix_permissions.sh` - Fix file ownership for non-root access
 
-The update flow (`scripts/update.sh`) similarly orchestrates: git fetch + reset → service selection → `apply_update.sh` → restart. During updates, `03_generate_secrets.sh` adds new variables from `.env.example` without regenerating existing ones (preserves user-set values). Note the `--update` flag `apply_update.sh` passes is **not parsed** - the behavior is unconditional, and code that needs to tell a fresh install from an upgrade tests `${#existing_env_vars[@]} -gt 0` instead (see the `DB_MIGRATION_VARS` and `OPEN_WEBUI_DATABASE` blocks).
+The update flow (`scripts/update.sh`) similarly orchestrates: git fetch + reset → apt upgrade → `apply_update.sh` (03 → 04 wizard → 05 → image pull and build → Postgres and `databases.sh` → 06 → 08 → 07). During updates, `03_generate_secrets.sh` adds new variables from `.env.example` without regenerating existing ones (exceptions under Secret Generation). Note the `--update` flag `apply_update.sh` passes is **not parsed** - the behavior is unconditional, and code that needs to tell a fresh install from an upgrade tests `${#existing_env_vars[@]} -gt 0` instead (see the `DB_MIGRATION_VARS` and `OPEN_WEBUI_DATABASE` blocks).
 
-**Git update modes**: Default is `reset` (hard reset to origin). Set `GIT_MODE=merge` in `.env` for fork workflows (merges from upstream instead of hard reset). The `make git-pull` command uses merge mode. Git branch support is explicit: `GIT_SUPPORTED_BRANCHES=("main" "develop")` in `git.sh`; unknown branches warn and fall back to `main`.
+**Git update modes**: Default is `reset` (hard reset to origin). `make git-pull` uses merge mode for forks (merges from upstream instead of hard reset); it is the environment variable `GIT_MODE=merge` and is not read from `.env`. Git branch support is explicit: `GIT_SUPPORTED_BRANCHES=("main" "develop")` in `git.sh`; do not run the update from any other branch (the fallback to `main` is meant to work, but its warning ends up in the captured branch name).
 
 ## Common Development Commands
 
@@ -98,7 +99,11 @@ make openclaw a="..."  # Run an OpenClaw CLI command (e.g. a="pairing approve te
 
 make switch-beta       # Switch to develop branch and update
 make switch-stable     # Switch to main branch and update
-make help              # Show all available commands
+make help              # Show the commands for users
+
+make lint              # Syntax check and ShellCheck over all scripts
+make test              # Validate the compose file
+make hooks             # Enable the pre-commit hook (make lint)
 ```
 
 
@@ -106,15 +111,15 @@ make help              # Show all available commands
 
 Follow this workflow when adding a new optional service (refer to `.claude/commands/add-new-service.md` for complete details):
 
-1. **docker-compose.yml**: Add service with `profiles: ["myservice"]`, `restart: unless-stopped`. Do NOT expose ports.
-2. **Caddyfile**: Add reverse proxy block using `{$MYSERVICE_HOSTNAME}`. Consider if basic auth is needed. Add the `"myservice MYSERVICE_HOSTNAME"` pair to `DNS_PROFILE_HOSTNAMES` in `scripts/doctor.sh` so `make doctor` checks its DNS.
-3. **.env.example**: Add `MYSERVICE_HOSTNAME=myservice.yourdomain.com` and credentials if using basic auth.
-4. **scripts/03_generate_secrets.sh**: Generate passwords and bcrypt hashes. Add to `VARS_TO_GENERATE` map.
+1. **docker-compose.yml**: Add service with `profiles: ["myservice"]`, `restart: unless-stopped`. Do NOT expose ports. Pass `MYSERVICE_HOSTNAME` to the caddy `environment:` with a `.localhost` default (an empty hostname stops Caddy for every service).
+2. **Caddyfile**: Add reverse proxy block using `{$MYSERVICE_HOSTNAME}`, starting with `import service_tls`. Consider if basic auth is needed. Add the `"myservice MYSERVICE_HOSTNAME"` pair to `DNS_PROFILE_HOSTNAMES` in `scripts/doctor.sh` so `make doctor` checks its DNS.
+3. **.env.example**: Add `MYSERVICE_HOSTNAME=myservice.yourdomain.com` and credentials if using basic auth. Add the container name to `GOST_NO_PROXY`.
+4. **scripts/03_generate_secrets.sh**: Generate passwords and bcrypt hashes. Add to `VARS_TO_GENERATE` map; for basic auth also to `SERVICES_NEEDING_HASH` and `EMAIL_VARS`.
 5. **scripts/04_wizard.sh**: Add service to `base_services_data` array for wizard selection.
 6. **scripts/databases.sh**: If service uses PostgreSQL, add database name to `INIT_DB_DATABASES` array. Database creation is idempotent (checks existence before creating). Note: Postiz also requires `temporal` and `temporal_visibility` databases.
 7. **scripts/generate_welcome_page.sh**: Add service to `SERVICES_ARRAY` for welcome dashboard.
 8. **welcome/app.js**: Add `SERVICE_METADATA` entry with name, description, icon, color, category.
-9. **scripts/07_final_report.sh**: Add service URL and credentials output using `is_profile_active "myservice"`.
+9. **scripts/07_final_report.sh**: Add a first-run hint under "Next Steps" with `is_profile_active "myservice"` if the service needs setup (URLs and credentials go on the Welcome page).
 10. **README.md**: Add a row to the matching category table under "What's Included". Longer setup notes go into `docs/<service>.md` (linked from the row and the "Guides" list), not into README.
 11. **CHANGELOG.md**: Add entry under `## [Unreleased]` → `### Added` (new service = minor version bump).
 
@@ -149,14 +154,10 @@ This project uses [Semantic Versioning](https://semver.org/). When updating `CHA
 - Description of bug fix
 ```
 
-### After Release
+### Preparing a Release
 
-1. Move items from `[Unreleased]` to new version section
-2. Add comparison link at bottom of file:
-   ```markdown
-   [2.6.0]: https://github.com/kossakovsky/selfhost-ai/compare/v2.5.3...v2.6.0
-   ```
-3. Update `[Unreleased]` link to compare from new version
+1. Move items from `[Unreleased]` to a new `## [X.Y.Z] - <date>` section (no comparison links)
+2. Set the same version in `VERSION`
 
 ## Important Service Details
 
@@ -211,11 +212,22 @@ This project uses [Semantic Versioning](https://semver.org/). When updating `CHA
 ### OpenClaw (`openclaw` profile)
 
 - Image built from `openclaw/Dockerfile` (`ghcr.io/openclaw/openclaw:${OPENCLAW_VERSION}` plus the static Docker CLI; the base image currently ships `openssh-client`, which `ssh host` depends on). Runs as `node` (uid 1000), state in the `openclaw_data` volume on `/home/node/.openclaw`, gateway and Control UI on `openclaw:18789`.
-- Dashboard login is Caddy basic auth only (`OPENCLAW_USERNAME` / `OPENCLAW_PASSWORD`). The gateway runs with `gateway.auth.mode=trusted-proxy`: Caddy sends `header_up X-Forwarded-User {http.auth.user.id}` to `openclaw-gateway:18789`, `trustedProxy.allowUsers` is `${OPENCLAW_USERNAME}`, and `deviceAutoApprove` (including `operator.admin`, so the owner can configure models/channels) removes the browser pairing screen. **The trust boundary is the `openclaw-proxy` network**: only caddy, openclaw and openclaw-init join it, `openclaw-gateway` is an alias on that network only, and `gateway.trustedProxies` is exactly its subnet. That subnet includes the bridge gateway (.1), i.e. the host: any process on the host, of any user, can forge the header. Accepted because the stack assumes a single-admin server whose users already have root/docker access; pin Caddy's IP to /32 if that changes. Never widen `trustedProxies` to the default network or RFC1918 ranges - every container could then become admin (root on the host). `OPENCLAW_GATEWAY_PASSWORD` is env-only, for local loopback CLI calls (`make openclaw`) and the password-login fallback; never write `gateway.auth.password` into openclaw.json. `dangerouslyDisableDeviceAuth` is retired and inert and `allowInsecureAuth` is no longer in the strict schema; do not use them.
+- Dashboard login is Caddy basic auth (`OPENCLAW_USERNAME` / `OPENCLAW_PASSWORD`), optionally followed by the Authelia gate. The gateway runs with `gateway.auth.mode=trusted-proxy`: Caddy sends `header_up X-Forwarded-User {http.auth.user.id}` to `openclaw-gateway:18789`, `trustedProxy.allowUsers` is `${OPENCLAW_USERNAME}`, and `deviceAutoApprove` (including `operator.admin`, so the owner can configure models/channels) removes the browser pairing screen. **The trust boundary is the `openclaw-proxy` network**: only caddy, openclaw and openclaw-init join it, `openclaw-gateway` is an alias on that network only, and `gateway.trustedProxies` is exactly its subnet. That subnet includes the bridge gateway (.1), i.e. the host: any process on the host, of any user, can forge the header. Accepted because the stack assumes a single-admin server whose users already have root/docker access; pin Caddy's IP to /32 if that changes. Never widen `trustedProxies` to the default network or RFC1918 ranges - every container could then become admin (root on the host). `OPENCLAW_GATEWAY_PASSWORD` is env-only, for local loopback CLI calls (`make openclaw`) and the password-login fallback; never write `gateway.auth.password` into openclaw.json. `dangerouslyDisableDeviceAuth` is retired and inert and `allowInsecureAuth` is no longer in the strict schema; do not use them.
 - `openclaw-init` (one-shot, same image, runs as root, `openclaw/init.sh`) runs on every `docker compose up`, not when Docker restarts the gateway on its own. It copies `openclaw/ssh/` into the `openclaw_ssh` volume owned by node, reads the `openclaw-proxy` subnet from its only non-loopback IPv4 interface (it joins no other network; `node -e` over `os.networkInterfaces()`, since iproute2 is not guaranteed in the base image), then as node runs `config set --batch-json` to enforce only `gateway.mode`, `gateway.bind`, `gateway.auth.mode`, `gateway.auth.trustedProxy`, `gateway.controlUi.allowedOrigins` (`https://${OPENCLAW_HOSTNAME}`, written literally and substituted by OpenClaw) and `gateway.trustedProxies`. It sets `channels.telegram.enabled=true` only while the `.env` token is set and never forces it off. If the subnet lookup fails, the trusted-proxy batch is rejected, or the container lacks `OPENCLAW_INIT_PROXY_NETWORK=true` (a pre-1.14.1 container on the default network, reused by `make start`), it switches the gateway to password auth with `trustedProxies: []` (a subnet from an earlier run may now belong to another network; as a last resort it clears only `trustedProxies`) and says which state it reached. These errors print `openclaw-init: ERROR` but exit 0, so an upstream schema change cannot abort `compose up` for the whole stack - except when not even `trustedProxies` can be cleared, where it exits 1 so the gateway (waiting on `service_completed_successfully`) does not start with a possibly stale trust; `openclaw_init_failed` (utils.sh; used by doctor, 07 and restart.sh) catches them and non-zero exits. Everything else belongs to the user in the dashboard; check the upstream schema before adding keys.
 - Telegram: `TELEGRAM_BOT_TOKEN` env fallback from `OPENCLAW_TELEGRAM_BOT_TOKEN`, long polling, default `dmPolicy: pairing`.
 - OpenRouter: `05_configure_services.sh` asks for `OPENCLAW_OPENROUTER_API_KEY` (asked like the Telegram token: visible input, only while empty in `.env`; unlike it, surrounding whitespace is trimmed, a value outside `[A-Za-z0-9_-]` is rejected because a quote would break `.env` for compose, and a missing `sk-or-` prefix warns - checked on every run, also for a reused value), passed only to the gateway (not `openclaw-init`) as `OPENROUTER_API_KEY` and never written to openclaw.json; the model stays a dashboard choice (Settings → Models → Defaults for all agents). Upstream fixes the OpenRouter OAuth callback to `http://localhost:3000` (`extensions/openrouter/oauth.ts`, no override), so the dashboard's OAuth flow cannot complete behind Caddy.
 - Full host access by design: `/var/run/docker.sock` with `group_add: OPENCLAW_DOCKER_GID` (05 writes it from `stat -c %g /var/run/docker.sock`; `group_add` has no compose default for it). `05_configure_services.sh` (root required) generates `openclaw/ssh/` (gitignored, owned by root or the installing user). Only the root `openclaw-init` bind-mounts it (read-only); the gateway gets a node-owned copy in the `openclaw_ssh` volume, because a gateway bind mount would need uid 1000 ownership on the host, which `08_fix_permissions.sh` would undo. 05 writes an `ssh host` config pointing at `host.docker.internal` with the port from `sshd -T` as the real user and authorizes the key in that user's `authorized_keys` with the `openclaw@selfhost-ai` marker (derived from the private key with `ssh-keygen -y`, so no `.pub` file is trusted). The marker line is re-added on every run after making sure the file ends with a newline, removed from the previous account when the detected user changes (`OPENCLAW_SSH_USER`), and removed by the next install / `make update` with the profile off.
+
+### Authelia 2FA gate (`authelia` profile)
+
+- `authelia/authelia` behind `AUTHELIA_HOSTNAME`; password + TOTP/WebAuthn, file users, SQLite in the `authelia_data` volume (`/config`, because the entrypoint runs `chown -R /config`), sessions in memory. `./authelia` is mounted read-only at `/etc/authelia`.
+- **Installs without the profile must not notice it.** Each protected site block has one line, `import authelia_{$NAME_2FA:false}`: Caddy substitutes the variable before parsing, so it imports the empty `(authelia_false)` or `(authelia_true)` (`forward_auth`). The portal's site block sits in `(authelia_portal_true)`, imported through `AUTHELIA_ENABLED`; as a plain block it would clash with a user's own `auth.<domain>` in `caddy-addon/site-*.conf`, and Caddy would not start. After touching this, check that `caddy adapt` of the Caddyfile before and after gives the same JSON with all switches unset.
+- The switches live in the main `docker-compose.yml`, not in a profile-gated overlay: a plain `docker compose up -d` would drop an overlay and serve every protected host without 2FA.
+- `AUTHELIA_ENABLED` is written by 05 from the profile. With the profile off, 05 also empties every `*_2FA` that is on, else the service would answer 502 (empty = off, and the checklist offers its defaults again later). `check_authelia_env` (`utils.sh`) finds values other than `true`/`false` (a missing snippet, which stops Caddy for the whole stack), switches left on without the profile, and a profile added by hand without 05; `restart.sh` refuses to run then, doctor reports it.
+- To protect another service: a line in `AUTHELIA_SERVICES` (`utils.sh`, used by 05, 07, `restart.sh` and doctor), the variable in the caddy `environment:` and in `.env.example`, and the `import` in **every** Caddy block of the host (Welcome has two). Offer API-first services as `OFF` or not at all.
+- `authn_strategies` is `CookieSession` only. With the default `HeaderAuthorization` Authelia checks the `Authorization` header against its own users, so Caddy basic auth on the same host fails, and app API keys never pass anyway. `basic_auth` runs before `forward_auth` in Caddy's directive order and stays in place; OpenClaw needs it for `X-Forwarded-User`.
+- `authelia/users_database.yml` (gitignored) is created once by 05 from `AUTHELIA_USERNAME` (default: the email) and `AUTHELIA_PASSWORD`, hashed there and not in `SERVICES_NEEDING_HASH`, so installs without Authelia hash nothing new. Never regenerate it: users add accounts there.
+- `authelia/configuration.yml` uses Authelia's `template` filter and reads `DOMAIN` and `PORTAL_HOST`; do not pass them as `AUTHELIA_*`, which Authelia parses as its own settings. There is no SMTP: registration codes go to `/config/notification.txt`.
 
 ### Monitoring (Prometheus + Grafana)
 
@@ -243,19 +255,18 @@ Complex services like Supabase and Dify maintain their own upstream docker-compo
 - `start_services.py` handles cloning repos, preparing `.env` files, and starting services
 - Each external service needs: `is_*_enabled()`, `clone_*_repo()`, `prepare_*_env()`, `start_*()` functions in `start_services.py`
 - `scripts/utils.sh` provides `get_*_compose()` getter functions and `build_compose_files_array()` includes them
-- `stop_all_services()` in `start_services.py` checks compose file existence (not profile) to ensure cleanup when a profile is removed
+- `stop_existing_containers()` in `start_services.py` checks compose file existence (not profile) to ensure cleanup when a profile is removed
 - All external compose files use the same project name (`-p localai`) so containers appear together
-- **`docker-compose.override.yml`**: User customizations file (gitignored). Both `start_services.py` and `build_compose_files_array()` in `utils.sh` auto-detect and include it last (highest precedence). Users can override any service property without modifying tracked files.
+- **`docker-compose.override.yml`**: User customizations file (gitignored). Both `start_services.py` and `build_compose_files_array()` in `utils.sh` auto-detect and include it last (highest precedence). Users can override any property of the main stack's services without modifying tracked files (Supabase and Dify start without this file).
 
 ### Secret Generation
 
 The `scripts/03_generate_secrets.sh` script:
 - Generates random passwords, JWT secrets, API keys, and encryption keys
 - Creates bcrypt password hashes with `generate_bcrypt_hash` (`caddy hash-password` in a `docker run --rm` of the stack's Caddy image). Never install a Caddy package on the host: the stack's Caddy runs in Docker, the distro package's `caddy.service` takes port 80, and Caddy's Cloudsmith apt repository answers 402. Missing hashes are computed before `.env` is rewritten, so a failure leaves `.env` untouched; when any hash is missing, Docker and the image are checked before the first prompt
-- Preserves existing user-provided values in `.env`
 - `WEBUI_SECRET_KEY` (Open WebUI JWT key, also derives its MFA encryption key) is generated here and passed to `open-webui`; on upgrade an empty value is first copied from the existing container (its env, else `/app/backend/.webui_secret_key` via `docker cp`; 03 runs before `down`), and an unreachable Docker, a container whose key cannot be read or a key in an unexpected format stops 03 with exit 1 (before `.env` is rewritten). `restart.sh` exits 1 while `open-webui` is active and the key is empty. Never add `MFA_ENCRYPTION_KEY` by default: MFA secrets enrolled before it existed would no longer decrypt and Open WebUI refuses to start
-- Supports different secret types via `VARS_TO_GENERATE` map: `password:32`, `jwt`, `api_key`, `base64:64`, `hex:32`
-- Preserves existing values on every run; the `--update` flag passed during updates is accepted but never parsed
+- Supports different secret types via `VARS_TO_GENERATE` map: `password:32` / `alphanum:32`, `secret:64` / `base64:64`, `hex:32`, `fixed:value`, `langfuse_pk:32` / `langfuse_sk:32`; any other type is not generated and breaks the `.env` line
+- Preserves existing values on every run, except the `EMAIL_VARS` (reset to `LETSENCRYPT_EMAIL`) and `GOST_NO_PROXY` (reset to the template); the `--update` flag passed during updates is accepted but never parsed
 
 ### Utility Functions (scripts/utils.sh)
 
@@ -284,7 +295,9 @@ Key functions:
 - `cleanup_legacy_comfyui` - Remove the pre-1.13 `comfyui` container (service renamed to `comfyui-*`, container name kept) so `up` does not hit a name conflict
 - `get_n8n_workers_compose` / `get_supabase_compose` / `get_dify_compose` - Get compose file path if profile active AND file exists
 - `get_ollama_instances_compose` / `get_open_webui_postgres_compose` - Conditional compose overrides (multi-Ollama, Open WebUI on Postgres)
+- `get_ollama_gpu_devices_compose` / `get_invokeai_gpu_devices_compose` / `get_comfyui_gpu_devices_compose` - `docker-compose.*-gpu-devices.yml`, NVIDIA pinning while `<SERVICE>_GPU_DEVICES` is set
 - `get_neo4j_compose` - `docker-compose.neo4j.yml`, which publishes Bolt `7687` on caddy only while `neo4j` is active. Never put `7687` back into `docker-compose.yml` (Docker-published ports bypass ufw); the overlay is also listed in `restart.sh` and `start_services.py`, and `make doctor`'s exposed-ports check allows 7687 on caddy only with `neo4j` (`CADDY_PORTS` in `doctor.sh`; a new Caddy-published port needs adding there)
+- `check_authelia_env` - Validate `AUTHELIA_ENABLED` / `*_2FA` from `.env` (used by `restart.sh` and doctor)
 - `harden_supabase_gateway_bind` - Keep the Supabase API gateway bound to loopback (issue #108)
 - `cleanup_stale_ollama_instances` - Remove Ollama instance containers above the configured count
 - `build_compose_files_array` - Build global `COMPOSE_FILES` array with all active compose files (main + external)
@@ -310,10 +323,11 @@ Common profiles:
 - `dify`: Dify AI platform (external compose, cloned at runtime; mutually exclusive with `supabase`)
 - `gost`: HTTP/HTTPS proxy for routing AI service outbound traffic
 - `python-runner`: Internal Python execution environment (no external access)
-- `n8n-sandbox`: n8n Assistant code-execution sandbox (requires `n8n`; internal only, see below)
-- `openclaw`: OpenClaw AI agent with dashboard and Telegram bot; full host access (see below)
-- `open-terminal`: Open Terminal execution sandbox for Open WebUI agents (requires `open-webui`; internal only, see below)
-- `searxng`, `letta`, `lightrag`, `libretranslate`, `crawl4ai`, `docling`, `waha`, `paddleocr`, `ragapp`, `gotenberg`, `postiz`, `n8n-mcp`: Additional optional services
+- `n8n-sandbox`: n8n Assistant code-execution sandbox (requires `n8n`; internal only, see above)
+- `openclaw`: OpenClaw AI agent with dashboard and Telegram bot; full host access (see above)
+- `authelia`: Two-factor login portal in front of selected services (see above). Image pinned to `4.39` in `docker-compose.yml` and `scripts/update_preview.sh` (keep both in sync)
+- `open-terminal`: Open Terminal execution sandbox for Open WebUI agents (requires `open-webui`; internal only, see above)
+- `searxng`, `letta`, `lightrag`, `libretranslate`, `crawl4ai`, `docling`, `waha`, `paddleocr`, `ragapp`, `gotenberg`, `postiz`, `n8n-mcp`, `appsmith`, `databasus`, `neo4j`, `nocodb`, `open-webui`, `portainer`, `qdrant`, `uptime-kuma`, `weaviate`: Additional optional services
 
 ## Architecture Patterns
 
@@ -324,6 +338,7 @@ Common profiles:
 - `x-proxy-env: &proxy-env` - HTTP/HTTPS proxy vars from `GOST_PROXY_URL`/`GOST_NO_PROXY`
 - `x-n8n: &service-n8n` - Full n8n service definition (reused by workers via `extends`)
 - `x-ollama: &service-ollama` - Ollama service definition (reused by CPU/GPU variants)
+- `x-invokeai: &service-invokeai`, `x-comfyui: &service-comfyui` - Shared config of the hardware variants
 - `x-init-ollama: &init-ollama` - Ollama model pre-puller (auto-pulls `qwen2.5:7b-instruct-q4_K_M` and `nomic-embed-text`)
 - `x-n8n-worker-runner: &service-n8n-worker-runner` - Runner template for worker generation
 
@@ -351,7 +366,7 @@ depends_on:
 
 ### Environment Variable Patterns
 
-- All secrets/passwords end with `_PASSWORD` or `_KEY`
+- Secrets end with `_PASSWORD`, `_KEY`, `_SECRET`, `_TOKEN` or `_SALT`
 - All hostnames end with `_HOSTNAME`
 - Password hashes end with `_PASSWORD_HASH`
 - Use `${VAR:-default}` for optional vars with defaults
@@ -392,7 +407,7 @@ healthcheck:
 ### Welcome Page Dashboard
 
 The welcome page (`welcome/`) provides a post-install dashboard showing all active services:
-- `scripts/generate_welcome_page.sh`: Generates `welcome/services.json` with service URLs, credentials, and metadata
+- `scripts/generate_welcome_page.sh`: Generates `welcome/data.json` (service URLs, credentials, quick-start steps) and `welcome/changelog.json`, both gitignored
 - `welcome/app.js`: Contains `SERVICE_METADATA` object defining display properties (name, description, icon, color, category)
 - Categories: `ai`, `database`, `monitoring`, `tools`, `infra`, `automation`
 - Always use `json_escape "$VAR"` when building JSON to handle special characters
@@ -427,7 +442,7 @@ These are backed up before `git reset --hard` and restored after.
 ## File Locations
 
 - Shared files accessible by n8n: `./shared` (mounted as `/data/shared` in n8n)
-- n8n backup/workflows: `n8n/backup/workflows/` (mounted as `/backup` in n8n containers)
+- n8n backup: `n8n/backup/` (mounted as `/backup` in `n8n` and `n8n-import`)
 - n8n storage: Docker volume `localai_n8n_storage`
 - Flowise storage: `~/.flowise` on host (mounted from user's home directory, not a named volume)
 - Keelflow storage: Docker volume `localai_keelflow_data`

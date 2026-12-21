@@ -39,6 +39,7 @@ current_profiles_for_matching=",${CURRENT_PROFILES_VALUE},"
 # Base service definitions (tag, description)
 base_services_data=(
     "appsmith" "Appsmith (Low-code Platform for Internal Tools & Dashboards)"
+    "authelia" "Authelia (2FA login portal in front of Portainer, Grafana, Welcome and others)"
     "cloudflare-tunnel" "Cloudflare Tunnel (Zero-Trust Secure Access)"
     "comfyui" "ComfyUI (Node-based Stable Diffusion UI - select hardware in next step)"
     "crawl4ai" "Crawl4ai (Web Crawler for AI)"

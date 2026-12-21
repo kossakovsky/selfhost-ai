@@ -1,0 +1,59 @@
+# Authelia configuration (authelia profile), see docs/authelia.md.
+# Rendered by Authelia's 'template' filter. The secrets come from the
+# AUTHELIA_SESSION_SECRET and AUTHELIA_STORAGE_ENCRYPTION_KEY variables.
+# 'make update' overwrites this file.
+---
+server:
+  # Every header of the protected request goes through here. With the default 4096
+  # long Grafana / Prometheus links and large cookies answer 431.
+  buffers:
+    read: 32768
+    write: 32768
+  endpoints:
+    authz:
+      forward-auth:
+        implementation: ForwardAuth
+        # Cookie only. The default also checks the Authorization header against
+        # Authelia's own users, so Caddy basic auth on the same host would fail.
+        authn_strategies:
+          - name: CookieSession
+
+authentication_backend:
+  # Both write to the users file, which is mounted read-only
+  password_reset:
+    disable: true
+  password_change:
+    disable: true
+  file:
+    path: /etc/authelia/users_database.yml
+
+# Caddy sends only the hosts with <SERVICE>_2FA=true here, so no rules are needed
+access_control:
+  default_policy: two_factor
+
+session:
+  # No "Remember me": it keeps a session for a month without the inactivity limit
+  remember_me: -1
+  cookies:
+    # Authelia refuses to start with an uppercase domain
+    - domain: '{{ env "DOMAIN" | lower }}'
+      authelia_url: 'https://{{ env "PORTAL_HOST" | lower }}'
+      inactivity: 1h
+      expiration: 12h
+
+totp:
+  issuer: '{{ env "DOMAIN" }}'
+
+storage:
+  local:
+    path: /config/db.sqlite3
+
+# One-time codes for registering a 2FA device are written here
+notifier:
+  filesystem:
+    filename: /config/notification.txt
+
+# Log clock drift instead of refusing to start, which would lock every protected host
+ntp:
+  disable_failure: true
+...
